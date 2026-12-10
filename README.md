@@ -17,7 +17,7 @@
 | `feature/net-panel` | **飞控网口调试控件**：NET_P1~P4 四个网口读写、高亮、通讯指示、抓包监听 | `net-panel/` | v1.2 |
 | `feature/serial-monitor` | **遥测通信监听**：监听 MP 当前连接的收发报文、字段/十六进制详情、消息类型单选+多选、STATUSTEXT 打印着色、过滤/保存/导出、发送页（22 条 MAV_CMD，每条命令自带专属参数控件 + 写参数） | `serial-monitor/` | v1.4 |
 | `feature/can-esc` | **CAN 电调遥测**：好盈 / T-Motor CAN(DroneCAN) 电调只读显示（最多 8 路同屏，面板尺寸自适应，转速/电压/电流/温度/累计电量） | `can-esc/` | v1.1 |
-| `feature/notch-panel` | **谐波滤波调试**：振动监视（VIBRATION 241）+ 多源基频助手（ESC/RPM1/RPM2/EFI）+ INS_HNTCH_*/INS_NOTCH_*/低通 + FFT_* 动态参数，四页标签 + 紧凑可缩放面板 + 深色自绘页签 | `notch-panel/` | v1.5 |
+| `feature/notch-panel` | **谐波滤波调试**：振动监视（VIBRATION 241）+ 多源基频助手（ESC/RPM1/RPM2/EFI）+ INS_HNTCH_*/INS_NOTCH_*/低通 + FFT_* 动态参数，四页标签 + 紧凑可缩放面板 + 深色自绘页签 + UI 分层（Fluent 2 / Ant Design 按钮四层级） | `notch-panel/` | v1.6 |
 
 工作方式：
 
@@ -89,7 +89,7 @@ can-esc/                     【feature/can-esc】CAN 电调遥测（只读）
   README.md                   数据源说明、排查清单与下一轮计划
 
 notch-panel/                 【feature/notch-panel】谐波滤波器调试
-  zh-notch.cs                 振动监视 + 四页标签（谐波/FFT/静态/日志）+ 紧凑可缩放面板 + 每页摘要（v1.5）
+  zh-notch.cs                 振动监视 + 四页标签（谐波/FFT/静态/日志）+ 紧凑可缩放面板 + 每页摘要 + UI 分层（v1.6）
   一键部署zh-notch插件.bat     本机部署（拷贝+校验+可选自动重启 MP）
   README.md                   参数速查、涡喷机型注意事项、调参流程
 
@@ -119,7 +119,7 @@ C:\Program Files (x86)\Mission Planner\plugins\
 - `net-panel/zh-net.cs`：双击运行 `net-panel/一键部署zh-net插件.bat`（右键以管理员身份运行），
   脚本会拷贝、打印实际字节数并询问是否自动重启 MP。
 - `can-esc/zh-esc.cs`：双击运行 `can-esc/一键部署zh-esc插件.bat`（右键以管理员身份运行）。
-- `notch-panel/zh-notch.cs`：双击运行 `notch-panel/一键部署zh-notch插件.bat`（右键以管理员身份运行）。
+- `notch-panel/zh-notch.cs`：直接点开 `notch-panel/一键部署zh-notch插件.bat`，脚本会自动提权（UAC 点「是」），只拷这一个 `.cs` 并打印源/目标字节数、自动重启 MP。
 - `ecu-panel/zh-ecu.cs`、`mp-cn/*.cs`、`serial-monitor/zh-serial.cs`：同样复制到上述目录后重启 MP。
 
 验证入口：MP「飞行数据」页工具栏 →「玄云ECU」「飞控网口」「遥测通信监听」「CAN电调」「谐波滤波」五个勾选框。
@@ -142,6 +142,7 @@ C:\Program Files (x86)\Mission Planner\plugins\
 
 | 日期 | 项目 | 版本 | 说明 |
 |---|---|---|---|
+| 2026-12-10 | 谐波滤波调试 | v1.6 | UI 风格重做：Fluent 2 surface/stroke/accent + Ant Design 按钮四层级（主/次/文本/危险），输入框与按钮不再同色；明暗主题 token 全套切换，200ms 常驻校正；FFT 动态参数区不再固定白底 |
 | 2026-12-10 | 谐波滤波调试 | v1.0 | 新模块：振动监视（VIBRATION 241，三轴 60s 曲线）+ ECU 转速算基频 + INS_HNTCH_*/INS_NOTCH_*/低通/FFT 读写；参数存在性检查与位掩码防误删 |
 | 2026-12-10 | CAN 电调遥测 | v1.1 | 最多同屏 8 路；面板宽度/列数/高度随主窗口与路数自适应（1~4 列，放不下自动滚动）；加包率显示 |
 | 2026-12-10 | CAN 电调遥测 | v1.0 | 新模块：好盈 / T-Motor CAN(DroneCAN) 电调只读显示（MAVLink ESC_TELEMETRY，最多 32 路）；本期不做任何写操作 |
