@@ -1,0 +1,1124 @@
+// zh-notch.cs —— 谐波滤波器调试控件 v1.0
+//
+// 用途：ArduPilot 谐波陷波滤波器（INS_HNTCH_*）+ 静态陷波（INS_NOTCH_*）配置，
+//       以及 IMU 振动实时监视（MAVLink VIBRATION 241）。
+//       配套「CAN 电调」面板：ESC 遥测模式下基频跟随电调转速；也可从 ECU 遥测的
+//       ECU_RPM 取涡喷转速算基频（f = RPM / 60）。
+//
+// 参数来源：ArduPilot 4.x，详见 notch-panel/README.md
+//   INS_HNTCH_ENABLE / MODE / FREQ / BW / ATT / REF / FM_RAT / HMNCS / OPTS
+//   INS_NOTCH_ENABLE / FREQ / BW / ATT
+//   INS_GYRO_FILTER / INS_ACCEL_FILTER / FFT_ENABLE
+//
+// 重要：这台飞控的「原参数.param」里没有 INS_HNTCH_*，说明是"改过的参数"备份而非全量，
+//       无法据此判断固件支持性 → 读取时做参数存在性检查，缺参数就明确提示并禁止写入。
+//
+// 写操作有风险：写错滤波器参数会影响姿态控制，写入前有二次确认。
+// =========================================================================
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Reflection;
+using System.Text;
+using System.Windows.Forms;
+using MissionPlanner;
+
+namespace ZhNotch
+{
+    public class ZhNotchPlugin : MissionPlanner.Plugin.Plugin
+    {
+        public override string Name { get { return "ZhNotch"; } }
+        public override string Version { get { return "1.0"; } }
+        public override string Author { get { return "local"; } }
+
+        const int PW = 470;
+        const uint MSG_VIBRATION = 241;
+        const uint MSG_NAMED_VALUE_FLOAT = 251;
+
+        // ───────── 生命周期 ─────────
+        public override bool Init() { return true; }
+
+        public override bool Loaded()
+        {
+            loopratehz = 4;
+            try { MainV2.comPort.OnPacketReceived += OnPacket; }
+            catch { }
+            return true;
+        }
+
+        public override bool Exit()
+        {
+            try { MainV2.comPort.OnPacketReceived -= OnPacket; }
+            catch { }
+            try { if (timer != null) timer.Stop(); }
+            catch { }
+            return true;
+        }
+
+        public override bool Loop()
+        {
+            try
+            {
+                Control mf = Host.MainForm;
+                if (mf == null || mf.IsDisposed) return true;
+                if (mf.InvokeRequired) mf.BeginInvoke((Action)delegate { EnsureUI(); });
+                else EnsureUI();
+            }
+            catch { }
+            return true;
+        }
+
+        // ───────── 数据缓存（收包线程写）─────────
+        volatile float vX, vY, vZ;
+        volatile int clip0, clip1, clip2;
+        volatile float ecuRpm;
+        DateTime lastVibe = DateTime.MinValue;
+        DateTime lastRpm = DateTime.MinValue;
+
+        void OnPacket(object sender, MAVLink.MAVLinkMessage m)
+        {
+            try
+            {
+                if (m == null) return;
+                uint id = (uint)m.msgid;
+                object d = m.data;
+                if (d == null) return;
+
+                if (id == MSG_VIBRATION)
+                {
+                    FieldInfo[] fs = Fields(d);
+                    vX = F(d, fs, "vibration_x");
+                    vY = F(d, fs, "vibration_y");
+                    vZ = F(d, fs, "vibration_z");
+                    clip0 = (int)F(d, fs, "clipping_0");
+                    clip1 = (int)F(d, fs, "clipping_1");
+                    clip2 = (int)F(d, fs, "clipping_2");
+                    lastVibe = DateTime.Now;
+                }
+                else if (id == MSG_NAMED_VALUE_FLOAT)
+                {
+                    FieldInfo[] fs = Fields(d);
+                    string n = Str(d, fs, "name");
+                    if (n == "ECU_RPM")
+                    {
+                        ecuRpm = F(d, fs, "value");
+                        lastRpm = DateTime.Now;
+                    }
+                }
+            }
+            catch { }
+        }
+
+        static readonly Dictionary<Type, FieldInfo[]> fieldCache = new Dictionary<Type, FieldInfo[]>();
+
+        static FieldInfo[] Fields(object d)
+        {
+            Type t = d.GetType();
+            lock (fieldCache)
+            {
+                FieldInfo[] f;
+                if (fieldCache.TryGetValue(t, out f)) return f;
+                try { f = t.GetFields(BindingFlags.Public | BindingFlags.Instance); }
+                catch { f = new FieldInfo[0]; }
+                fieldCache[t] = f;
+                return f;
+            }
+        }
+
+        static float F(object d, FieldInfo[] fs, string name)
+        {
+            for (int i = 0; i < fs.Length; i++)
+            {
+                if (!string.Equals(fs[i].Name, name, StringComparison.OrdinalIgnoreCase)) continue;
+                try { return Convert.ToSingle(fs[i].GetValue(d)); }
+                catch { return 0f; }
+            }
+            return 0f;
+        }
+
+        static string Str(object d, FieldInfo[] fs, string name)
+        {
+            for (int i = 0; i < fs.Length; i++)
+            {
+                if (!string.Equals(fs[i].Name, name, StringComparison.OrdinalIgnoreCase)) continue;
+                try
+                {
+                    object v = fs[i].GetValue(d);
+                    byte[] b = v as byte[];
+                    if (b != null)
+                    {
+                        int n = b.Length;
+                        while (n > 0 && b[n - 1] == 0) n--;
+                        return Encoding.ASCII.GetString(b, 0, n).Trim();
+                    }
+                    char[] c = v as char[];
+                    if (c != null)
+                    {
+                        int n = c.Length;
+                        while (n > 0 && c[n - 1] == '\0') n--;
+                        return new string(c, 0, n).Trim();
+                    }
+                    string s = v as string;
+                    return s != null ? s.Trim() : "";
+                }
+                catch { return ""; }
+            }
+            return "";
+        }
+
+        // ───────── 工具栏勾选框 ─────────
+        CheckBox chkEntry;
+        Panel panel;
+        bool uiAdded = false;
+        int retries = 0;
+
+        void EnsureUI()
+        {
+            if (uiAdded) return;
+            Form mf = Host.MainForm as Form;
+            if (mf == null || mf.IsDisposed) return;
+            retries++;
+
+            // 排在「CAN电调」右侧；依次回退
+            CheckBox anchor = FindControl<CheckBox>(mf, "CHK_can_esc");
+            if (anchor == null && retries < 12) return;
+            if (anchor == null) anchor = FindControl<CheckBox>(mf, "CHK_serial");
+            if (anchor == null) anchor = FindControl<CheckBox>(mf, "CHK_net");
+            if (anchor == null) anchor = FindControl<CheckBox>(mf, "CHK_ecu");
+            if (anchor == null) anchor = FindCheckByText(mf, "自动平移");
+
+            if (anchor == null)
+            {
+                if (retries < 60) return;
+                try
+                {
+                    ToolStripMenuItem mi = new ToolStripMenuItem("谐波滤波");
+                    mi.Click += delegate { ToggleFromMenu(); };
+                    Host.FDMenuMap.Items.Add(mi);
+                }
+                catch { }
+                uiAdded = true;
+                return;
+            }
+
+            chkEntry = new CheckBox();
+            chkEntry.Text = "谐波滤波";
+            chkEntry.AutoSize = true;
+            chkEntry.Name = "CHK_notch";
+            chkEntry.Checked = false;
+            chkEntry.CheckedChanged += OnEntryChecked;
+            chkEntry.ForeColor = anchor.ForeColor;
+            chkEntry.BackColor = anchor.BackColor;
+            chkEntry.Font = anchor.Font;
+
+            Control parent = anchor.Parent;
+            parent.Controls.Add(chkEntry);
+            chkEntry.BringToFront();
+            int x = anchor.Right + 8;
+            if (x + 90 > parent.ClientSize.Width)
+                x = Math.Max(0, parent.ClientSize.Width - 90);
+            chkEntry.Location = new Point(x, anchor.Top);
+            uiAdded = true;
+        }
+
+        void ToggleFromMenu()
+        {
+            if (panel != null && !panel.IsDisposed && panel.Visible) ClosePanel();
+            else ShowPanel();
+        }
+
+        void OnEntryChecked(object sender, EventArgs e)
+        {
+            if (chkEntry.Checked) ShowPanel();
+            else HidePanel();
+        }
+
+        void HidePanel()
+        {
+            if (panel != null && !panel.IsDisposed) panel.Visible = false;
+        }
+
+        void ClosePanel()
+        {
+            HidePanel();
+            if (chkEntry != null && !chkEntry.IsDisposed && chkEntry.Checked)
+                chkEntry.Checked = false;
+        }
+
+        void ShowPanel()
+        {
+            if (panel != null && !panel.IsDisposed)
+            {
+                panel.Visible = true;
+                panel.BringToFront();
+                return;
+            }
+            panel = BuildPanel();
+            Form mf = Host.MainForm as Form;
+            if (mf == null) return;
+            mf.Controls.Add(panel);
+            int x = Math.Max(0, mf.ClientSize.Width - panel.Width - 20);
+            int y = Math.Max(0, mf.ClientSize.Height - panel.Height - 20);
+            foreach (Control c in mf.Controls)
+            {
+                if (c is Panel && c.Visible && c != panel &&
+                    (c.Name == "netPanel" || c.Name == "ecuPanel" || c.Name == "escTlmPanel"))
+                {
+                    x = Math.Max(0, c.Left - panel.Width - 10);
+                    break;
+                }
+            }
+            panel.Location = new Point(x, y);
+            panel.Visible = true;
+            panel.BringToFront();
+            LoadParams();   // 打开即读取
+        }
+
+        // ───────── 拖动 ─────────
+        bool dragging = false;
+        Point dragOffset;
+
+        void OnMouseDown(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left) return;
+            dragging = true;
+            dragOffset = e.Location;
+            if (sender != panel && sender is Control)
+            {
+                Control c = (Control)sender;
+                dragOffset = new Point(e.X + c.Left, e.Y + c.Top);
+            }
+        }
+
+        void OnMouseMove(object sender, MouseEventArgs e)
+        {
+            if (!dragging || panel == null || panel.IsDisposed) return;
+            try
+            {
+                Point p = panel.PointToScreen(new Point(e.X, e.Y));
+                Point np = panel.Parent.PointToClient(p);
+                panel.Location = new Point(np.X - dragOffset.X, np.Y - dragOffset.Y);
+            }
+            catch { }
+        }
+
+        void OnMouseUp(object sender, MouseEventArgs e) { dragging = false; }
+
+        // ───────── 主题 ─────────
+        Color themeBg = Color.White, themeFore = Color.Black, themeSub = Color.FromArgb(90, 90, 90);
+        readonly Dictionary<Control, bool> foreMap = new Dictionary<Control, bool>();   // true=次要色
+        readonly Dictionary<Control, Color> overrides = new Dictionary<Control, Color>();
+
+        void ComputeTheme()
+        {
+            Color b = Color.White;
+            try
+            {
+                Form mf = Host.MainForm as Form;
+                if (mf != null && !mf.IsDisposed) b = mf.BackColor;
+            }
+            catch { }
+            int lum = (b.R * 299 + b.G * 587 + b.B * 114) / 1000;
+            if (lum < 110)
+            {
+                themeBg = b;
+                themeFore = Color.FromArgb(232, 232, 232);
+                themeSub = Color.FromArgb(155, 155, 155);
+            }
+            else
+            {
+                themeBg = Color.White;
+                themeFore = Color.Black;
+                themeSub = Color.FromArgb(90, 90, 90);
+            }
+        }
+
+        void Reg(Control c, bool sub)
+        {
+            if (c == null) return;
+            foreMap[c] = sub;
+            ApplyColor(c);
+        }
+
+        void ApplyColor(Control c)
+        {
+            if (c == null || c.IsDisposed) return;
+            try
+            {
+                Color col;
+                if (overrides.TryGetValue(c, out col)) { c.ForeColor = col; return; }
+                bool sub;
+                if (!foreMap.TryGetValue(c, out sub)) sub = false;
+                c.ForeColor = sub ? themeSub : themeFore;
+            }
+            catch { }
+        }
+
+        void ApplyTheme()
+        {
+            ComputeTheme();
+            if (panel != null && !panel.IsDisposed)
+            {
+                panel.BackColor = themeBg;
+                panel.ForeColor = themeFore;
+            }
+            if (chart != null && !chart.IsDisposed)
+                chart.SetDark(themeBg.GetBrightness() < 0.5f);
+            List<Control> dead = null;
+            foreach (KeyValuePair<Control, bool> kv in foreMap)
+            {
+                if (kv.Key.IsDisposed)
+                {
+                    if (dead == null) dead = new List<Control>();
+                    dead.Add(kv.Key);
+                    continue;
+                }
+                ApplyColor(kv.Key);
+            }
+            if (dead != null)
+                foreach (Control c in dead)
+                {
+                    foreMap.Remove(c);
+                    overrides.Remove(c);
+                }
+        }
+
+        // ───────── 控件工厂 ─────────
+        Label MakeLabel(Panel p, string text, int x, int y, bool sub)
+        {
+            Label l = new Label();
+            l.Text = text;
+            l.AutoSize = true;
+            l.Font = new Font("微软雅黑", 9f);
+            l.Location = new Point(x, y);
+            p.Controls.Add(l);
+            Reg(l, sub);
+            return l;
+        }
+
+        Label MakeSection(Panel p, string text, int y)
+        {
+            Label l = new Label();
+            l.Text = text;
+            l.Font = new Font("微软雅黑", 9f, FontStyle.Bold);
+            l.AutoSize = true;
+            l.Location = new Point(10, y);
+            p.Controls.Add(l);
+            Reg(l, false);
+            return l;
+        }
+
+        NumericUpDown MakeNum(Panel p, int x, int y, int w, decimal min, decimal max, decimal val, int dec)
+        {
+            NumericUpDown n = new NumericUpDown();
+            n.Minimum = min;
+            n.Maximum = max;
+            n.Value = Math.Min(max, Math.Max(min, val));
+            n.DecimalPlaces = dec;
+            n.Increment = dec > 0 ? 0.1m : 1m;
+            n.Width = w;
+            n.BorderStyle = BorderStyle.FixedSingle;
+            n.Location = new Point(x, y);
+            n.BackColor = Color.White;
+            n.ForeColor = Color.Black;
+            p.Controls.Add(n);
+            return n;
+        }
+
+        ComboBox MakeCombo(Panel p, int x, int y, int w, string[] items, int sel)
+        {
+            ComboBox c = new ComboBox();
+            c.DropDownStyle = ComboBoxStyle.DropDownList;
+            c.Font = new Font("微软雅黑", 9f);
+            c.Width = w;
+            c.Location = new Point(x, y);
+            c.BackColor = Color.White;
+            c.ForeColor = Color.Black;
+            for (int i = 0; i < items.Length; i++) c.Items.Add(items[i]);
+            if (sel >= 0 && sel < c.Items.Count) c.SelectedIndex = sel;
+            p.Controls.Add(c);
+            return c;
+        }
+
+        CheckBox MakeCheck(Panel p, string text, int x, int y, bool chk)
+        {
+            CheckBox c = new CheckBox();
+            c.Text = text;
+            c.AutoSize = true;
+            c.Checked = chk;
+            c.Font = new Font("微软雅黑", 9f);
+            c.Location = new Point(x, y);
+            p.Controls.Add(c);
+            Reg(c, false);
+            return c;
+        }
+
+        Button MakeButton(Panel p, string text, int x, int y, int w, int h, EventHandler onClick)
+        {
+            Button b = new Button();
+            b.Text = text;
+            b.Location = new Point(x, y);
+            b.Size = new Size(w, h);
+            b.Font = new Font("微软雅黑", 9f);
+            b.FlatStyle = FlatStyle.Flat;
+            b.FlatAppearance.BorderColor = Color.FromArgb(0, 90, 160);
+            b.BackColor = Color.White;
+            b.ForeColor = Color.Black;
+            b.Click += onClick;
+            p.Controls.Add(b);
+            return b;
+        }
+
+        // ───────── 面板 ─────────
+        VibeChart chart;
+        Label lblState, lblVibe, lblRpm, lblHarm, lblHint, lblStatus;
+        ComboBox cmbEnable, cmbMode;
+        NumericUpDown numFreq, numBw, numAtt, numRef, numFmRat;
+        NumericUpDown numGyro, numAccel;
+        NumericUpDown numNotchFreq, numNotchBw, numNotchAtt;
+        NumericUpDown numManualRpm;
+        CheckBox chkH1, chkH2, chkH3, chkH4;
+        CheckBox chkOptMulti, chkOptLoop, chkOptDouble;
+        CheckBox chkFft, chkNotchEnable;
+        Button btnRead, btnWrite;
+        System.Windows.Forms.Timer timer;
+
+        bool hmncsTouched = false, optsTouched = false;
+
+        const string HINT_TEXT =
+            "频谱分析仍要走日志：INS_LOG_BAT_MASK=1 + INS_LOG_BAT_OPT=4（4.5+ 用 INS_RAW_LOG_OPT=10），"
+            + "落地后用 ArduPilot FilterReview 工具看 IMU 频谱；本页做参数配置与振动监视，不能替代日志分析。";
+
+        Panel BuildPanel()
+        {
+            ComputeTheme();
+            Panel p = new Panel();
+            p.Name = "notchPanel";
+            p.BorderStyle = BorderStyle.FixedSingle;
+            p.BackColor = themeBg;
+            p.ForeColor = themeFore;
+            p.MouseDown += OnMouseDown;
+            p.MouseMove += OnMouseMove;
+            p.MouseUp += OnMouseUp;
+
+            int y = 8;
+            Label title = new Label();
+            title.Text = "谐波滤波调试 v1.0";
+            title.Font = new Font("微软雅黑", 10f, FontStyle.Bold);
+            title.AutoSize = true;
+            title.Location = new Point(10, y);
+            p.Controls.Add(title);
+            Reg(title, false);
+
+            lblState = new Label();
+            lblState.Text = "● 未连接";
+            lblState.AutoSize = true;
+            lblState.Location = new Point(PW - 165, y + 2);
+            p.Controls.Add(lblState);
+            Reg(lblState, true);
+
+            Button btnClose = new Button();
+            btnClose.Text = "关闭";
+            btnClose.Name = "btnCloseNotch";
+            btnClose.Location = new Point(PW - 62, 6);
+            btnClose.Size = new Size(52, 22);
+            btnClose.Font = new Font("微软雅黑", 9f);
+            btnClose.FlatStyle = FlatStyle.Flat;
+            btnClose.FlatAppearance.BorderColor = Color.FromArgb(180, 60, 60);
+            btnClose.BackColor = Color.FromArgb(255, 244, 244);
+            btnClose.ForeColor = Color.FromArgb(160, 40, 40);
+            btnClose.Click += delegate { ClosePanel(); };
+            p.Controls.Add(btnClose);
+            y += 26;
+
+            lblVibe = MakeLabel(p, "振动 X —  Y —  Z —   削波 0/0/0", 10, y, false);
+            y += 22;
+
+            chart = new VibeChart();
+            chart.Location = new Point(10, y);
+            chart.Size = new Size(PW - 44, 104);   // 右侧留出垂直滚动条宽度
+            chart.BackColor = Color.FromArgb(250, 250, 250);
+            p.Controls.Add(chart);
+            y += 110;
+
+            // ---- 基频助手 ----
+            MakeSection(p, "基频助手（f = 转速 ÷ 60）", y);
+            y += 22;
+
+            lblRpm = MakeLabel(p, "ECU 转速 —", 10, y, true);
+            Button btnUseRpm = MakeButton(p, "取当前转速", 300, y - 4, 100, 24, delegate { UseEcuRpm(); });
+            btnUseRpm.Name = "btnUseRpm";
+            y += 26;
+
+            MakeLabel(p, "手动转速", 10, y + 4, true);
+            numManualRpm = MakeNum(p, 78, y, 90, 0, 200000, 0, 0);
+            MakeButton(p, "算基频", 174, y - 1, 66, 24, delegate { CalcFromManual(); });
+            lblHarm = MakeLabel(p, "1阶 —  2阶 —  3阶 —  4阶 —", 248, y + 4, true);
+            y += 28;
+
+            // ---- 谐波陷波 ----
+            MakeSection(p, "谐波陷波 INS_HNTCH_*", y);
+            y += 22;
+
+            MakeLabel(p, "启用", 10, y + 4, true);
+            cmbEnable = MakeCombo(p, 46, y, 90, new string[] { "0 关闭", "1 启用" }, 0);
+            MakeLabel(p, "跟踪模式", 150, y + 4, true);
+            cmbMode = MakeCombo(p, 216, y, 150, new string[] {
+                "0 固定频率", "1 油门", "2 转速传感器", "3 ESC 遥测（推荐）" }, 0);
+            y += 28;
+
+            MakeLabel(p, "基频 FREQ", 10, y + 4, true);
+            numFreq = MakeNum(p, 78, y, 70, 10, 2000, 80, 0);
+            MakeLabel(p, "Hz", 152, y + 4, true);
+            MakeLabel(p, "带宽 BW", 200, y + 4, true);
+            numBw = MakeNum(p, 262, y, 70, 1, 500, 20, 0);
+            MakeLabel(p, "Hz", 336, y + 4, true);
+            y += 28;
+
+            MakeLabel(p, "衰减 ATT", 10, y + 4, true);
+            numAtt = MakeNum(p, 78, y, 70, 5, 80, 40, 0);
+            MakeLabel(p, "dB", 152, y + 4, true);
+            MakeLabel(p, "参考 REF", 200, y + 4, true);
+            numRef = MakeNum(p, 262, y, 70, 0, 1, 1, 2);
+            y += 28;
+
+            MakeLabel(p, "频率比 FM_RAT", 10, y + 4, true);
+            numFmRat = MakeNum(p, 100, y, 60, 0.1m, 2, 1, 2);
+            MakeLabel(p, "谐波 HMNCS", 180, y + 4, true);
+            chkH1 = MakeCheck(p, "1阶", 250, y, true);
+            chkH2 = MakeCheck(p, "2阶", 296, y, false);
+            chkH3 = MakeCheck(p, "3阶", 342, y, false);
+            chkH4 = MakeCheck(p, "4阶", 388, y, false);
+            chkH1.CheckedChanged += delegate { hmncsTouched = true; };
+            chkH2.CheckedChanged += delegate { hmncsTouched = true; };
+            chkH3.CheckedChanged += delegate { hmncsTouched = true; };
+            chkH4.CheckedChanged += delegate { hmncsTouched = true; };
+            y += 28;
+
+            MakeLabel(p, "选项 OPTS", 10, y + 4, true);
+            chkOptMulti = MakeCheck(p, "多源", 78, y, false);
+            chkOptLoop = MakeCheck(p, "循环率", 134, y, false);
+            chkOptDouble = MakeCheck(p, "双陷波", 196, y, false);
+            chkOptMulti.CheckedChanged += delegate { optsTouched = true; };
+            chkOptLoop.CheckedChanged += delegate { optsTouched = true; };
+            chkOptDouble.CheckedChanged += delegate { optsTouched = true; };
+            y += 28;
+
+            // ---- 低通 / 日志 ----
+            MakeSection(p, "低通与日志", y);
+            y += 22;
+
+            MakeLabel(p, "陀螺低通", 10, y + 4, true);
+            numGyro = MakeNum(p, 74, y, 60, 5, 200, 20, 0);
+            MakeLabel(p, "Hz", 138, y + 4, true);
+            MakeLabel(p, "加速度低通", 176, y + 4, true);
+            numAccel = MakeNum(p, 250, y, 60, 5, 200, 20, 0);
+            MakeLabel(p, "Hz", 314, y + 4, true);
+            y += 28;
+
+            chkFft = MakeCheck(p, "FFT 使能（FFT_ENABLE）", 10, y, false);
+            y += 26;
+
+            // ---- 静态陷波 ----
+            MakeSection(p, "静态陷波 INS_NOTCH_*", y);
+            y += 22;
+
+            chkNotchEnable = MakeCheck(p, "启用", 10, y, false);
+            MakeLabel(p, "频率", 76, y + 4, true);
+            numNotchFreq = MakeNum(p, 108, y, 64, 10, 2000, 80, 0);
+            MakeLabel(p, "带宽", 182, y + 4, true);
+            numNotchBw = MakeNum(p, 214, y, 60, 1, 500, 20, 0);
+            MakeLabel(p, "衰减", 282, y + 4, true);
+            numNotchAtt = MakeNum(p, 314, y, 60, 5, 80, 40, 0);
+            y += 30;
+
+            // ---- 按钮 ----
+            btnRead = MakeButton(p, "读取参数", 10, y, 100, 28, delegate { LoadParams(); });
+            btnWrite = MakeButton(p, "写入修改", 118, y, 100, 28, delegate { WriteParams(); });
+            btnWrite.Enabled = false;
+            y += 34;
+
+            lblStatus = MakeLabel(p, "连接飞控后点「读取参数」。", 10, y, true);
+            lblStatus.MaximumSize = new Size(PW - 24, 0);
+            y += 36;   // 状态可能折两行，留足高度
+
+            lblHint = new Label();
+            lblHint.Text = HINT_TEXT;
+            lblHint.AutoSize = true;
+            lblHint.MaximumSize = new Size(PW - 20, 0);
+            lblHint.Font = new Font("微软雅黑", 8.5f);
+            lblHint.Location = new Point(10, y);
+            p.Controls.Add(lblHint);
+            Reg(lblHint, true);
+            y += Math.Max(40, lblHint.Height) + 8;
+
+            // 拖动把手
+            title.MouseDown += OnMouseDown;
+            title.MouseMove += OnMouseMove;
+            title.MouseUp += OnMouseUp;
+            lblVibe.MouseDown += OnMouseDown;
+            lblVibe.MouseMove += OnMouseMove;
+            lblVibe.MouseUp += OnMouseUp;
+
+            // 高度自适应：内容超高时整体滚动
+            int contentH = y + 10;
+            int availH = 760;
+            try
+            {
+                Form mf = Host.MainForm as Form;
+                if (mf != null && !mf.IsDisposed) availH = Math.Max(320, mf.ClientSize.Height - 40);
+            }
+            catch { }
+            p.AutoScroll = true;
+            int finalH = Math.Min(contentH, availH);
+            if (contentH > finalH) p.AutoScrollMinSize = new Size(0, contentH);
+            p.Size = new Size(PW, finalH);
+
+            EnsureTimer();
+            return p;
+        }
+
+        void EnsureTimer()
+        {
+            if (timer != null) return;
+            timer = new System.Windows.Forms.Timer();
+            timer.Interval = 200;
+            timer.Tick += delegate
+            {
+                try
+                {
+                    ApplyTheme();
+                    FlushUI();
+                }
+                catch { }
+            };
+            timer.Start();
+        }
+
+        // ───────── 刷新显示 ─────────
+        void FlushUI()
+        {
+            if (panel == null || panel.IsDisposed || !panel.Visible) return;
+
+            bool conn = Connected();
+            DateTime now = DateTime.Now;
+            bool vibeAlive = (now - lastVibe).TotalSeconds < 2.0;
+            bool rpmAlive = (now - lastRpm).TotalSeconds < 3.0;
+
+            if (lblState != null && !lblState.IsDisposed)
+            {
+                lblState.Text = conn ? (vibeAlive ? "● 振动数据正常" : "● 无振动数据") : "● 未连接";
+                overrides[lblState] = conn ? (vibeAlive ? Color.FromArgb(0, 150, 60) : Color.FromArgb(185, 110, 0))
+                                           : themeSub;
+                ApplyColor(lblState);
+            }
+
+            if (lblVibe != null && !lblVibe.IsDisposed)
+            {
+                lblVibe.Text = vibeAlive
+                    ? string.Format("振动 X {0:0.0}  Y {1:0.0}  Z {2:0.0}   削波 {3}/{4}/{5}",
+                        vX, vY, vZ, clip0, clip1, clip2)
+                    : "振动 X —  Y —  Z —   削波 —";
+            }
+
+            if (lblRpm != null && !lblRpm.IsDisposed)
+            {
+                if (rpmAlive && ecuRpm > 1)
+                    lblRpm.Text = string.Format("ECU 转速 {0:0} rpm  →  基频 {1:0.0} Hz", ecuRpm, ecuRpm / 60f);
+                else
+                    lblRpm.Text = "ECU 转速 —（无 ECU 遥测或未上报 ECU_RPM）";
+            }
+
+            // 连上飞控后自动读一次（参数表下载需要时间，最多重试 10 次 × 2 秒）
+            if (!loadedOnce && conn && autoTries < 10 &&
+                (now - lastAutoLoad).TotalSeconds >= 2.0)
+            {
+                lastAutoLoad = now;
+                autoTries++;
+                LoadParams();
+            }
+
+            // 曲线：有数据才采样，避免长时间重复同一个点
+            if (chart != null && !chart.IsDisposed && vibeAlive)
+                chart.Add(vX, vY, vZ);
+        }
+
+        // ───────── 基频助手 ─────────
+        void UseEcuRpm()
+        {
+            if ((DateTime.Now - lastRpm).TotalSeconds > 3.0 || ecuRpm <= 1)
+            {
+                Status("没有 ECU 转速：ECU 未上报 ECU_RPM 或已超时。");
+                return;
+            }
+            double f = ecuRpm / 60.0;
+            SetFreq(f);
+            Status(string.Format("已按 ECU 转速 {0:0} rpm 填入基频 {1:0.0} Hz。", ecuRpm, f));
+        }
+
+        void CalcFromManual()
+        {
+            double rpm = (double)numManualRpm.Value;
+            if (rpm <= 0) { Status("请先填手动转速（rpm）。"); return; }
+            double f = rpm / 60.0;
+            SetFreq(f);
+            Status(string.Format("手动转速 {0:0} rpm → 基频 {1:0.0} Hz。", rpm, f));
+        }
+
+        void SetFreq(double f)
+        {
+            double v = Math.Min((double)numFreq.Maximum, Math.Max((double)numFreq.Minimum, Math.Round(f)));
+            numFreq.Value = (decimal)v;
+            UpdateHarm(v);
+        }
+
+        void UpdateHarm(double f)
+        {
+            if (lblHarm == null || lblHarm.IsDisposed) return;
+            lblHarm.Text = string.Format("各阶 {0:0}/{1:0}/{2:0}/{3:0} Hz",
+                f, f * 2, f * 3, f * 4);
+        }
+
+        // ───────── 参数读写 ─────────
+        readonly Dictionary<string, double> snap = new Dictionary<string, double>();
+        bool hasHntch = false;
+        bool loadedOnce = false;
+        int autoTries = 0;
+        DateTime lastAutoLoad = DateTime.MinValue;
+
+        static readonly string[] PARAM_NAMES = new string[] {
+            "INS_HNTCH_ENABLE", "INS_HNTCH_MODE", "INS_HNTCH_FREQ", "INS_HNTCH_BW",
+            "INS_HNTCH_ATT", "INS_HNTCH_REF", "INS_HNTCH_FM_RAT", "INS_HNTCH_HMNCS",
+            "INS_HNTCH_OPTS",
+            "INS_GYRO_FILTER", "INS_ACCEL_FILTER", "FFT_ENABLE",
+            "INS_NOTCH_ENABLE", "INS_NOTCH_FREQ", "INS_NOTCH_BW", "INS_NOTCH_ATT"
+        };
+
+        static bool Connected()
+        {
+            try
+            {
+                return MainV2.comPort != null && MainV2.comPort.BaseStream != null &&
+                    MainV2.comPort.BaseStream.IsOpen;
+            }
+            catch { return false; }
+        }
+
+        static bool HasParam(string name)
+        {
+            try
+            {
+                var prms = MainV2.comPort.MAV.param;
+                return prms != null && prms.ContainsKey(name);
+            }
+            catch { return false; }
+        }
+
+        static double P(string name)
+        {
+            try
+            {
+                var prms = MainV2.comPort.MAV.param;
+                if (prms == null || !prms.ContainsKey(name)) return 0;
+                return (float)prms[name];
+            }
+            catch { return 0; }
+        }
+
+        void LoadParams()
+        {
+            if (!Connected()) { Status("未连接飞控，无法读取参数。"); btnWrite.Enabled = false; return; }
+            snap.Clear();
+            List<string> missing = new List<string>();
+            foreach (string n in PARAM_NAMES)
+            {
+                if (HasParam(n)) snap[n] = P(n);
+                else missing.Add(n);
+            }
+            hasHntch = snap.ContainsKey("INS_HNTCH_ENABLE");
+            btnWrite.Enabled = hasHntch;
+
+            double v;
+            if (hasHntch)
+            {
+                cmbEnable.SelectedIndex = ToInt(snap, "INS_HNTCH_ENABLE") > 0 ? 1 : 0;
+                int mode = ToInt(snap, "INS_HNTCH_MODE");
+                if (mode < 0 || mode > 3) mode = 0;
+                cmbMode.SelectedIndex = mode;
+                SetNum(numFreq, "INS_HNTCH_FREQ", 80);
+                SetNum(numBw, "INS_HNTCH_BW", 20);
+                SetNum(numAtt, "INS_HNTCH_ATT", 40);
+                SetNum(numRef, "INS_HNTCH_REF", 1);
+                SetNum(numFmRat, "INS_HNTCH_FM_RAT", 1);
+                int hm = ToInt(snap, "INS_HNTCH_HMNCS");
+                hmncsTouched = false;
+                chkH1.Checked = (hm & 1) != 0;
+                chkH2.Checked = (hm & 2) != 0;
+                chkH3.Checked = (hm & 4) != 0;
+                chkH4.Checked = (hm & 8) != 0;
+                hmncsTouched = false;
+                int op = ToInt(snap, "INS_HNTCH_OPTS");
+                optsTouched = false;
+                chkOptDouble.Checked = (op & 1) != 0;
+                chkOptMulti.Checked = (op & 2) != 0;
+                chkOptLoop.Checked = (op & 4) != 0;
+                optsTouched = false;
+                UpdateHarm((double)numFreq.Value);
+            }
+            else
+            {
+                Status("未找到 INS_HNTCH_* 参数：飞控可能未连接、参数表未下载，或固件不支持谐波陷波。");
+            }
+
+            if (snap.ContainsKey("INS_GYRO_FILTER")) SetNum(numGyro, "INS_GYRO_FILTER", 20);
+            if (snap.ContainsKey("INS_ACCEL_FILTER")) SetNum(numAccel, "INS_ACCEL_FILTER", 20);
+            if (snap.ContainsKey("FFT_ENABLE")) chkFft.Checked = ToInt(snap, "FFT_ENABLE") > 0;
+            if (snap.ContainsKey("INS_NOTCH_ENABLE")) chkNotchEnable.Checked = ToInt(snap, "INS_NOTCH_ENABLE") > 0;
+            if (snap.ContainsKey("INS_NOTCH_FREQ")) SetNum(numNotchFreq, "INS_NOTCH_FREQ", 80);
+            if (snap.ContainsKey("INS_NOTCH_BW")) SetNum(numNotchBw, "INS_NOTCH_BW", 20);
+            if (snap.ContainsKey("INS_NOTCH_ATT")) SetNum(numNotchAtt, "INS_NOTCH_ATT", 40);
+
+            if (hasHntch)
+            {
+                loadedOnce = true;
+                string s = string.Format("已读取 {0} 项。", snap.Count);
+                if (missing.Count > 0) s += "  缺失：" + string.Join(", ", missing.ToArray());
+                Status(s);
+            }
+        }
+
+        static int ToInt(Dictionary<string, double> d, string k)
+        {
+            double v;
+            return d.TryGetValue(k, out v) ? (int)Math.Round(v) : 0;
+        }
+
+        void SetNum(NumericUpDown n, string key, double def)
+        {
+            if (n == null || n.IsDisposed) return;
+            double v;
+            if (!snap.TryGetValue(key, out v)) v = def;
+            try
+            {
+                decimal d = (decimal)v;
+                if (d < n.Minimum) d = n.Minimum;
+                if (d > n.Maximum) d = n.Maximum;
+                n.Value = d;
+            }
+            catch { }
+        }
+
+        class Chg
+        {
+            public string Name;
+            public double Value;
+            public Chg(string n, double v) { Name = n; Value = v; }
+        }
+
+        void AddChg(List<Chg> list, string name, double v)
+        {
+            double old;
+            if (!snap.TryGetValue(name, out old)) return;   // 飞控没这个参数就不写
+            if (Math.Abs(old - v) < 1e-6) return;
+            list.Add(new Chg(name, v));
+        }
+
+        void WriteParams()
+        {
+            if (!Connected()) { Status("未连接飞控，无法写入。"); return; }
+            if (!hasHntch) { Status("没有 INS_HNTCH_* 参数，禁止写入。"); return; }
+
+            List<Chg> changes = new List<Chg>();
+            AddChg(changes, "INS_HNTCH_ENABLE", cmbEnable.SelectedIndex);
+            AddChg(changes, "INS_HNTCH_MODE", cmbMode.SelectedIndex);
+            AddChg(changes, "INS_HNTCH_FREQ", (double)numFreq.Value);
+            AddChg(changes, "INS_HNTCH_BW", (double)numBw.Value);
+            AddChg(changes, "INS_HNTCH_ATT", (double)numAtt.Value);
+            AddChg(changes, "INS_HNTCH_REF", (double)numRef.Value);
+            AddChg(changes, "INS_HNTCH_FM_RAT", (double)numFmRat.Value);
+            if (hmncsTouched)
+            {
+                int hm = (chkH1.Checked ? 1 : 0) | (chkH2.Checked ? 2 : 0) |
+                         (chkH3.Checked ? 4 : 0) | (chkH4.Checked ? 8 : 0);
+                AddChg(changes, "INS_HNTCH_HMNCS", hm);
+            }
+            if (optsTouched)
+            {
+                int op = (chkOptDouble.Checked ? 1 : 0) | (chkOptMulti.Checked ? 2 : 0) |
+                         (chkOptLoop.Checked ? 4 : 0);
+                AddChg(changes, "INS_HNTCH_OPTS", op);
+            }
+            AddChg(changes, "INS_GYRO_FILTER", (double)numGyro.Value);
+            AddChg(changes, "INS_ACCEL_FILTER", (double)numAccel.Value);
+            AddChg(changes, "FFT_ENABLE", chkFft.Checked ? 1 : 0);
+            AddChg(changes, "INS_NOTCH_ENABLE", chkNotchEnable.Checked ? 1 : 0);
+            AddChg(changes, "INS_NOTCH_FREQ", (double)numNotchFreq.Value);
+            AddChg(changes, "INS_NOTCH_BW", (double)numNotchBw.Value);
+            AddChg(changes, "INS_NOTCH_ATT", (double)numNotchAtt.Value);
+
+            if (changes.Count == 0) { Status("没有修改，无需写入。"); return; }
+
+            StringBuilder sb = new StringBuilder();
+            sb.Append("即将写入 ").Append(changes.Count).Append(" 项参数：\n");
+            int k = 0;
+            foreach (Chg c in changes)
+            {
+                if (k++ >= 16) { sb.Append("…（其余省略）\n"); break; }
+                sb.Append("  ").Append(c.Name).Append(" = ").Append(c.Value.ToString("0.###")).Append("\n");
+            }
+            sb.Append("\n滤波器参数写错会影响姿态控制，确认写入吗？");
+            DialogResult r = MessageBox.Show(sb.ToString(), "谐波滤波 — 写入确认",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+            if (r != DialogResult.Yes) return;
+
+            int ok = 0, fail = 0;
+            foreach (Chg c in changes)
+            {
+                try
+                {
+                    // 2 参重载：自动用当前 sysid/compid，避免 byte/uint 签名差异
+                    if (MainV2.comPort.setParam(c.Name, c.Value)) ok++;
+                    else fail++;
+                }
+                catch { fail++; }
+            }
+            Status(string.Format("写入完成：成功 {0} 项，失败 {1} 项。多数滤波器参数即时生效，异常时重启飞控。", ok, fail));
+            LoadParams();
+        }
+
+        void Status(string s)
+        {
+            if (lblStatus != null && !lblStatus.IsDisposed) lblStatus.Text = s;
+        }
+
+        // ───────── 工具 ─────────
+        static T FindControl<T>(Control root, string name) where T : Control
+        {
+            if (root == null) return null;
+            if (root.Name == name && root is T) return (T)root;
+            foreach (Control c in root.Controls)
+            {
+                T r = FindControl<T>(c, name);
+                if (r != null) return r;
+            }
+            return null;
+        }
+
+        static CheckBox FindCheckByText(Control root, string text)
+        {
+            if (root == null) return null;
+            CheckBox cb = root as CheckBox;
+            if (cb != null && cb.Text != null && cb.Text.Contains(text)) return cb;
+            foreach (Control c in root.Controls)
+            {
+                CheckBox r = FindCheckByText(c, text);
+                if (r != null) return r;
+            }
+            return null;
+        }
+    }
+
+    // ───────── 振动曲线（X/Y/Z 三轴，60 秒）─────────
+    internal class VibeChart : Panel
+    {
+        const int CAP = 300;   // 5Hz × 60s
+        readonly float[] bx = new float[CAP];
+        readonly float[] by = new float[CAP];
+        readonly float[] bz = new float[CAP];
+        int head = 0, count = 0;
+        bool dark = false;
+
+        public VibeChart()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
+                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = Color.FromArgb(250, 250, 250);
+        }
+
+        public void SetDark(bool d)
+        {
+            if (dark == d) return;
+            dark = d;
+            BackColor = d ? Color.FromArgb(32, 32, 32) : Color.FromArgb(250, 250, 250);
+            Invalidate();
+        }
+
+        public void Add(float x, float y, float z)
+        {
+            bx[head] = x;
+            by[head] = y;
+            bz[head] = z;
+            head = (head + 1) % CAP;
+            if (count < CAP) count++;
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            Graphics g = e.Graphics;
+            int w = Width - 1, h = Height - 1;
+            if (w < 20 || h < 20) return;
+
+            Color grid = dark ? Color.FromArgb(70, 70, 70) : Color.FromArgb(228, 228, 228);
+            Color txt = dark ? Color.FromArgb(170, 170, 170) : Color.FromArgb(120, 120, 120);
+            using (Pen pg = new Pen(grid))
+            {
+                for (int i = 1; i < 4; i++)
+                    g.DrawLine(pg, 0, h * i / 4, w, h * i / 4);
+                for (int i = 1; i < 6; i++)
+                    g.DrawLine(pg, w * i / 6, 0, w * i / 6, h);
+            }
+
+            // 自动量程：至少 50，按最大值的 1.2 倍
+            float max = 50f;
+            for (int i = 0; i < count; i++)
+            {
+                if (bx[i] > max) max = bx[i];
+                if (by[i] > max) max = by[i];
+                if (bz[i] > max) max = bz[i];
+            }
+            max *= 1.2f;
+
+            DrawSeries(g, bx, max, w, h, Color.FromArgb(210, 60, 60));
+            DrawSeries(g, by, max, w, h, Color.FromArgb(40, 150, 70));
+            DrawSeries(g, bz, max, w, h, Color.FromArgb(50, 110, 210));
+
+            using (Font f = new Font("微软雅黑", 7.5f))
+            using (Brush b = new SolidBrush(txt))
+            {
+                g.DrawString("X", f, b, 4, 3);
+                g.DrawString("Y", f, b, 18, 3);
+                g.DrawString("Z", f, b, 32, 3);
+                g.DrawString(max.ToString("0"), f, b, 4, h - 14);
+                g.DrawString("60s", f, b, w - 26, h - 14);
+            }
+        }
+
+        void DrawSeries(Graphics g, float[] buf, float max, int w, int h, Color c)
+        {
+            if (count < 2) return;
+            using (Pen pen = new Pen(c, 1.2f))
+            {
+                PointF prev = PointOf(buf, 0, max, w, h);
+                for (int i = 1; i < count; i++)
+                {
+                    PointF cur = PointOf(buf, i, max, w, h);
+                    g.DrawLine(pen, prev, cur);
+                    prev = cur;
+                }
+            }
+        }
+
+        PointF PointOf(float[] buf, int i, float max, int w, int h)
+        {
+            int idx = (head - count + i + CAP * 2) % CAP;
+            float v = buf[idx];
+            if (v < 0) v = 0;
+            float y = h - 2 - (v / max) * (h - 6);
+            if (y < 1) y = 1;
+            float x = 1 + (float)i * (w - 2) / Math.Max(1, count - 1);
+            return new PointF(x, y);
+        }
+    }
+}
