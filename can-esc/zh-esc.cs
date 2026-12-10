@@ -1,4 +1,4 @@
-// zh-esc.cs —— CAN 电调遥测显示插件 v1.0（只读）
+// zh-esc.cs —— CAN 电调遥测显示插件 v1.1（只读）
 //
 // 适用：好盈 Hobbywing / T-Motor TMOTOR 的 CAN(DroneCAN) 电调。
 // 数据源：ArduPilot 把各路电调遥测聚合成 MAVLink ESC_TELEMETRY_1_TO_4 .. 29_TO_32
@@ -8,7 +8,8 @@
 // 注意：本机 MAVLink.dll 里【没有】ESC_STATUS(291)，不要照网上通用示例写。
 //       CAN_FRAME / CANFD_FRAME / MAV_CMD_CAN_FORWARD 是存在的，留作下一轮调试功能用。
 //
-// 版本范围：本期只做显示，不做油门下发、参数配置、固件升级等任何写操作。
+// v1.1：界面最多同时显示 8 个电机；面板宽度/列数/高度随主窗口与路数自适应。
+// 版本范围：只做显示，不做油门下发、参数配置、固件升级等任何写操作。
 // =========================================================================
 using System;
 using System.Collections.Generic;
@@ -22,11 +23,16 @@ namespace ZhCanEsc
     public class ZhCanEscPlugin : MissionPlanner.Plugin.Plugin
     {
         public override string Name { get { return "ZhCanEsc"; } }
-        public override string Version { get { return "1.0"; } }
+        public override string Version { get { return "1.1"; } }
         public override string Author { get { return "local"; } }
 
-        const int MAX_ESC = 32;
-        const int PW = 420;
+        const int MAX_ESC = 32;     // 数据源：MAVLink 8 条消息 × 4 路
+        const int MAX_SHOW = 8;     // 界面最多同时显示 8 个电机
+        const int BASE_W = 420;     // 初始/最小面板宽度（LayoutPanel 会向上自适应）
+        const int CARD_MIN_W = 178; // 卡片最小宽度，决定自动列数
+        const int CARD_H = 104;
+        const int HEAD_H = 128;     // 标题/品牌/提示区高度（卡片区顶部）
+        const int FOOT_H = 26;      // 底部状态行
 
         // ───────── 生命周期 ─────────
         public override bool Init() { return true; }
@@ -49,17 +55,32 @@ namespace ZhCanEsc
             return true;
         }
 
+        Size lastMfSize = new Size(0, 0);
+        bool userMoved = false;   // 用户手动拖过面板后不再自动贴右下角
+
         public override bool Loop()
         {
             try
             {
                 Control mf = Host.MainForm;
                 if (mf == null || mf.IsDisposed) return true;
-                if (mf.InvokeRequired) mf.BeginInvoke((Action)delegate { EnsureUI(); });
-                else EnsureUI();
+                if (mf.InvokeRequired) mf.BeginInvoke((Action)delegate { TickUI(mf); });
+                else TickUI(mf);
             }
             catch { }
             return true;
+        }
+
+        void TickUI(Control mf)
+        {
+            EnsureUI();
+            // MP 主窗口大小变了（最大化/拖动窗口/换分辨率）→ 重新自适应
+            if (escPanel != null && !escPanel.IsDisposed && escPanel.Visible &&
+                mf.ClientSize != lastMfSize)
+            {
+                lastMfSize = mf.ClientSize;
+                LayoutPanel(true);
+            }
         }
 
         // ───────── 数据源：MAVLink ESC_TELEMETRY ─────────
@@ -269,29 +290,15 @@ namespace ZhCanEsc
             {
                 escPanel.Visible = true;
                 escPanel.BringToFront();
+                LayoutPanel(true);   // 重新打开时按当前窗口尺寸重排
                 return;
             }
             escPanel = BuildPanel();
             Form mf = Host.MainForm as Form;
-            if (mf != null)
-            {
-                mf.Controls.Add(escPanel);
-                int x = Math.Max(0, mf.ClientSize.Width - escPanel.Width - 20);
-                int y = Math.Max(0, mf.ClientSize.Height - escPanel.Height - 20);
-                // 已有面板可见时往左挪，避免互相压住
-                foreach (Control c in mf.Controls)
-                {
-                    if (c is Panel && c.Visible &&
-                        (c.Name == "netPanel" || c.Name == "ecuPanel"))
-                    {
-                        x = Math.Max(0, c.Left - escPanel.Width - 10);
-                        break;
-                    }
-                }
-                escPanel.Location = new Point(x, y);
-            }
+            if (mf != null) mf.Controls.Add(escPanel);
             escPanel.Visible = true;
             escPanel.BringToFront();
+            LayoutPanel(true);   // 尺寸、列数、位置统一在这里自适应
         }
 
         // ───────── 拖动 ─────────
@@ -318,6 +325,7 @@ namespace ZhCanEsc
                 Point p = escPanel.PointToScreen(new Point(e.X, e.Y));
                 Point np = escPanel.Parent.PointToClient(p);
                 escPanel.Location = new Point(np.X - dragOffset.X, np.Y - dragOffset.Y);
+                userMoved = true;
             }
             catch { }
         }
@@ -446,10 +454,20 @@ namespace ZhCanEsc
         // ───────── 面板构建 ─────────
         ComboBox cmbBrand, cmbShow;
         Label lblState, lblHint, lblFoot;
+        Button btnClose;
         FlowLayoutPanel cardsHost;
         System.Windows.Forms.Timer uiTimer;
         readonly List<EscCard> cards = new List<EscCard>();
         int shownSignature = -1;
+        long lastPktCount = 0;
+        DateTime lastRateAt = DateTime.Now;
+        double pktRate = 0;
+
+        // 自适应布局状态
+        int curCols = 2, curCardW = 190;
+        static readonly Font fontRow = new Font("微软雅黑", 8.5f);
+        static readonly Font fontRowBig = new Font("微软雅黑", 9.5f);
+        static readonly Font fontFoot = new Font("微软雅黑", 8f);
 
         class EscCard
         {
@@ -473,7 +491,7 @@ namespace ZhCanEsc
             Panel p = new Panel();
             p.Name = "escTlmPanel";
             p.BorderStyle = BorderStyle.FixedSingle;
-            p.Size = new Size(PW, 470);
+            p.Size = new Size(BASE_W, 470);   // 初值，LayoutPanel 会重算
             p.BackColor = themeBg;
             p.ForeColor = themeFore;
             p.MouseDown += OnMouseDown;
@@ -482,7 +500,7 @@ namespace ZhCanEsc
 
             int y = 8;
             Label title = new Label();
-            title.Text = "CAN 电调遥测 v1.0";
+            title.Text = "CAN 电调遥测 v1.1";
             title.Font = new Font("微软雅黑", 10f, FontStyle.Bold);
             title.AutoSize = true;
             title.Location = new Point(10, y);
@@ -492,14 +510,14 @@ namespace ZhCanEsc
             lblState = new Label();
             lblState.Text = "● 等待遥测…";
             lblState.AutoSize = true;
-            lblState.Location = new Point(PW - 165, y + 2);
+            lblState.Location = new Point(BASE_W - 165, y + 2);
             p.Controls.Add(lblState);
             Reg(lblState, R.Sub, R.Bg);
 
-            Button btnClose = new Button();
+            btnClose = new Button();
             btnClose.Text = "关闭";
             btnClose.Name = "btnCloseEsc";
-            btnClose.Location = new Point(PW - 62, 6);
+            btnClose.Location = new Point(BASE_W - 62, 6);
             btnClose.Size = new Size(52, 22);
             btnClose.Font = new Font("微软雅黑", 9f);
             btnClose.FlatStyle = FlatStyle.Flat;
@@ -536,12 +554,11 @@ namespace ZhCanEsc
             cmbShow.Font = new Font("微软雅黑", 9f);
             cmbShow.Location = new Point(232, y);
             cmbShow.Size = new Size(110, 24);
-            cmbShow.Items.Add("自动（有数据）");
-            cmbShow.Items.Add("前 4 路");
-            cmbShow.Items.Add("前 8 路");
-            cmbShow.Items.Add("全部 32 路");
+            cmbShow.Items.Add("自动（最多 8 路）");
+            cmbShow.Items.Add("固定 4 路");
+            cmbShow.Items.Add("固定 8 路");
             cmbShow.SelectedIndex = 0;
-            cmbShow.SelectedIndexChanged += delegate { shownSignature = -1; };
+            cmbShow.SelectedIndexChanged += delegate { shownSignature = -1; LayoutPanel(true); };
             p.Controls.Add(cmbShow);
             Reg(cmbShow, R.Text, R.Bg);
             y += 30;
@@ -549,7 +566,7 @@ namespace ZhCanEsc
             lblHint = new Label();
             lblHint.Text = HINT_AUTO;
             lblHint.AutoSize = true;
-            lblHint.MaximumSize = new Size(PW - 20, 0);
+            lblHint.MaximumSize = new Size(BASE_W - 20, 0);
             lblHint.Location = new Point(10, y);
             p.Controls.Add(lblHint);
             Reg(lblHint, R.Sub, R.Bg);
@@ -559,7 +576,7 @@ namespace ZhCanEsc
             cardsHost = new FlowLayoutPanel();
             cardsHost.Name = "escCardsHost";
             cardsHost.Location = new Point(8, y);
-            cardsHost.Size = new Size(PW - 24, 306);
+            cardsHost.Size = new Size(BASE_W - 24, 306);
             cardsHost.FlowDirection = FlowDirection.LeftToRight;
             cardsHost.WrapContents = true;
             cardsHost.AutoScroll = true;
@@ -591,6 +608,99 @@ namespace ZhCanEsc
             return p;
         }
 
+        // ───────── 自适应布局 ─────────
+        // 宽度随 MP 主窗口（420~820），列数随宽度（1~4 列），
+        // 高度随「显示路数 × 行数」与主窗口高度；放不下时卡片区自动滚动。
+        // 触发点：面板首次显示、主窗口尺寸变化、显示路数/模式变化。
+        void LayoutPanel(bool force)
+        {
+            if (escPanel == null || escPanel.IsDisposed ||
+                cardsHost == null || cardsHost.IsDisposed) return;
+
+            Form mf = Host.MainForm as Form;
+            int mw = (mf != null && !mf.IsDisposed) ? mf.ClientSize.Width : 1280;
+            int mh = (mf != null && !mf.IsDisposed) ? mf.ClientSize.Height : 800;
+            if (mw < 400) mw = 400;
+            if (mh < 300) mh = 300;
+
+            // 目标宽度取主窗口的 45%，夹在 420~820；窄窗口再收
+            int wantW = (int)(mw * 0.45);
+            if (wantW < BASE_W) wantW = BASE_W;
+            if (wantW > 820) wantW = 820;
+            if (wantW > mw - 40) wantW = Math.Max(300, mw - 40);
+
+            int availW = wantW - 24;
+            int innerW = availW - 18;             // 预留垂直滚动条宽度
+            int cols = innerW / (CARD_MIN_W + 6);
+            if (cols < 1) cols = 1;
+            if (cols > 4) cols = 4;
+            int cardW = innerW / cols - 6;        // 含 Margin(3)×2
+            if (cardW < 150) cardW = 150;
+
+            int n = cards.Count;
+            if (n < 1) n = 1;
+            int rows = (n + cols - 1) / cols;
+            int needH = rows * (CARD_H + 6) + 8;
+
+            int wantH = HEAD_H + needH + FOOT_H;
+            int maxH = Math.Max(260, mh - 40);
+            if (wantH > maxH) wantH = maxH;
+            if (wantH < 260) wantH = 260;
+
+            if (escPanel.Width != wantW || escPanel.Height != wantH)
+                escPanel.Size = new Size(wantW, wantH);
+
+            // 顶部右侧控件跟随面板宽度
+            if (lblState != null && !lblState.IsDisposed)
+                lblState.Location = new Point(wantW - 165, 10);
+            if (btnClose != null && !btnClose.IsDisposed)
+                btnClose.Location = new Point(wantW - 62, 6);
+            if (lblHint != null && !lblHint.IsDisposed)
+                lblHint.MaximumSize = new Size(wantW - 20, 0);
+
+            int hostH = wantH - HEAD_H - FOOT_H;
+            if (hostH < 80) hostH = 80;
+            cardsHost.Location = new Point(8, HEAD_H);
+            cardsHost.Size = new Size(availW, hostH);
+            if (lblFoot != null && !lblFoot.IsDisposed)
+                lblFoot.Location = new Point(10, wantH - FOOT_H + 4);
+
+            // 卡片宽度与字号随列数变化；FlowLayoutPanel 会自动换行重排
+            if (curCols != cols || curCardW != cardW || force)
+            {
+                curCols = cols;
+                curCardW = cardW;
+                Font f = cardW >= 230 ? fontRowBig : fontRow;
+                foreach (EscCard c in cards)
+                {
+                    if (c.Box == null || c.Box.IsDisposed) continue;
+                    c.Box.Size = new Size(cardW, CARD_H);
+                    c.Dot.Location = new Point(cardW - 30, 6);
+                    c.L1.Font = f;
+                    c.L2.Font = f;
+                    c.L3.Font = f;
+                    c.L4.Font = f;
+                }
+            }
+
+            // 未手动拖过时贴右下角；ECU / 网口面板可见则往左让位
+            if (!userMoved && mf != null && !mf.IsDisposed)
+            {
+                int x = Math.Max(0, mw - wantW - 20);
+                int y = Math.Max(0, mh - wantH - 20);
+                foreach (Control c in mf.Controls)
+                {
+                    if (c is Panel && c.Visible &&
+                        (c.Name == "netPanel" || c.Name == "ecuPanel"))
+                    {
+                        x = Math.Max(0, c.Left - wantW - 10);
+                        break;
+                    }
+                }
+                escPanel.Location = new Point(x, y);
+            }
+        }
+
         void EnsureTimer()
         {
             if (uiTimer != null) return;
@@ -619,7 +729,7 @@ namespace ZhCanEsc
             EscCard c = new EscCard();
             c.Index = idx;
             Panel box = new Panel();
-            box.Size = new Size(190, 104);
+            box.Size = new Size(curCardW, CARD_H);
             box.Margin = new Padding(3);
             box.BorderStyle = BorderStyle.FixedSingle;
             c.Box = box;
@@ -635,7 +745,7 @@ namespace ZhCanEsc
             c.Dot = new Label();
             c.Dot.Text = "●";
             c.Dot.AutoSize = true;
-            c.Dot.Location = new Point(158, 6);
+            c.Dot.Location = new Point(curCardW - 30, 6);
             box.Controls.Add(c.Dot);
             Reg(c.Dot, R.Sub, R.Card);
 
@@ -647,7 +757,7 @@ namespace ZhCanEsc
             c.Foot = new Label();
             c.Foot.Text = "累计 0 mAh";
             c.Foot.AutoSize = true;
-            c.Foot.Font = new Font("微软雅黑", 8f);
+            c.Foot.Font = fontFoot;
             c.Foot.Location = new Point(8, 90);
             box.Controls.Add(c.Foot);
             Reg(c.Foot, R.Sub, R.Card);
@@ -662,7 +772,7 @@ namespace ZhCanEsc
             Label l = new Label();
             l.Text = "—";
             l.AutoSize = true;
-            l.Font = new Font("微软雅黑", 8.5f);
+            l.Font = (curCardW >= 230 ? fontRowBig : fontRow);
             l.Location = new Point(8, y);
             box.Controls.Add(l);
             Reg(l, R.Text, R.Card);
@@ -684,6 +794,13 @@ namespace ZhCanEsc
             }
 
             DateTime now = DateTime.Now;
+            double secs = (now - lastRateAt).TotalSeconds;
+            if (secs >= 1.0)
+            {
+                pktRate = (total - lastPktCount) / secs;
+                lastPktCount = total;
+                lastRateAt = now;
+            }
             List<int> show = new List<int>();
             int mode = cmbShow != null && !cmbShow.IsDisposed ? cmbShow.SelectedIndex : 0;
             if (mode == 0)
@@ -691,11 +808,11 @@ namespace ZhCanEsc
                 for (int i = 0; i < MAX_ESC; i++)
                     if (cur[i].Seen && (now - cur[i].Last).TotalSeconds < 8) show.Add(i);
                 if (show.Count == 0) show.Add(0);   // 没数据时至少给一张提示卡
-                if (show.Count > 12) show.RemoveRange(12, show.Count - 12);
+                if (show.Count > MAX_SHOW) show.RemoveRange(MAX_SHOW, show.Count - MAX_SHOW);
             }
             else
             {
-                int n = mode == 1 ? 4 : (mode == 2 ? 8 : MAX_ESC);
+                int n = mode == 1 ? 4 : MAX_SHOW;
                 for (int i = 0; i < n; i++) show.Add(i);
             }
 
@@ -704,6 +821,7 @@ namespace ZhCanEsc
             {
                 RebuildCards(show);
                 shownSignature = sig;
+                LayoutPanel(true);   // 卡片数变了 → 行数/面板高度跟着变
             }
 
             for (int k = 0; k < cards.Count && k < show.Count; k++)
@@ -744,7 +862,8 @@ namespace ZhCanEsc
                 ApplyColor(lblState);
             }
             if (lblFoot != null && !lblFoot.IsDisposed)
-                lblFoot.Text = string.Format("只读显示 · MAVLink ESC_TELEMETRY · 累计 {0} 包", total);
+                lblFoot.Text = string.Format("只读 · {0} 包/秒 · 累计 {1} 包 · 显示 {2}/{3} 路 · {4} 列",
+                    pktRate.ToString("0.0"), total, cards.Count, MAX_SHOW, curCols);
             if (lblHint != null && !lblHint.IsDisposed && live == 0 && total == 0)
             {
                 int bi = cmbBrand != null && !cmbBrand.IsDisposed ? cmbBrand.SelectedIndex : 0;
