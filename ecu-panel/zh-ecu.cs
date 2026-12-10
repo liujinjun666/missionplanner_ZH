@@ -11,7 +11,7 @@ using MissionPlanner.Controls;
 namespace ZhEcu
 {
     // =========================================================================
-    // 玄云 / SWIWIN 涡喷 ECU（ZK Protocol V1.2）调试与控制控件  v1.2
+    // 玄云 / SWIWIN 涡喷 ECU（ZK Protocol V1.2）调试与控制控件  v1.3
     //
     // 与飞控侧 Lua 脚本 swiwin_ecu_bridge.lua 配套使用：
     //   - 上行遥测：Lua 脚本解析 ECU 状态帧，以 NAMED_VALUE_FLOAT 推送 ECU_* 字段，
@@ -32,13 +32,19 @@ namespace ZhEcu
     //      RPM_X 非 0 时 ID1 的 SW 失效，目标转速 = ID7 值 × RPM_X × 10）；
     //   5) 故障联动：错误码非 0 时错误行变红、面板标题显示「发动机故障」；
     //      ECU 请求大气压（ESR=1）时在气压行提示。
+    //
+    // v1.3 变更（相对 v1.2）：
+    //   1) 面板标题栏右上角新增「关闭」按钮，点击隐藏面板并同步取消
+    //      工具栏「玄云ECU」勾选框（避免勾选框状态与实际显示不一致）；
+    //   2) 统一面板标题与 Version 属性的版本号为 v1.3（原先标题写 v1.2.2、
+    //      Version 返回 1.2，版本号不一致）。
     // =========================================================================
     public class ZhEcuPlugin : MissionPlanner.Plugin.Plugin
     {
         const uint MSG_NAMED_VALUE_FLOAT = 251;
 
         public override string Name { get { return "ZhEcu"; } }
-        public override string Version { get { return "1.2"; } }
+        public override string Version { get { return "1.3"; } }
         public override string Author { get { return "local"; } }
 
         // 勾选框 + 面板
@@ -322,6 +328,15 @@ namespace ZhEcu
             if (ecuPanel != null && !ecuPanel.IsDisposed) ecuPanel.Visible = false;
         }
 
+        // 面板右上角「关闭」按钮：隐藏面板 + 同步取消工具栏勾选框。
+        // 必须同步勾选框，否则它仍为选中态，用户要点两次（先取消再勾上）才能重新打开面板。
+        void ClosePanel()
+        {
+            HidePanel();
+            if (chkEcu != null && !chkEcu.IsDisposed && chkEcu.Checked)
+                chkEcu.Checked = false;   // 触发 OnEcuChecked → HidePanel（无害，重复隐藏）
+        }
+
         // 拖动支持
         bool dragging = false;
         Point dragOffset;
@@ -371,7 +386,7 @@ namespace ZhEcu
             int y = 8;
             // 标题
             title = new Label();
-            title.Text = "玄云涡喷 ECU 调试面板 v1.2.2";
+            title.Text = "玄云涡喷 ECU 调试面板 v1.3";
             title.Font = new Font("微软雅黑", 10f, FontStyle.Bold);
             title.ForeColor = Color.Black;
             title.AutoSize = true;
@@ -385,6 +400,13 @@ namespace ZhEcu
             lblConn.AutoSize = true;
             lblConn.Location = new Point(PW - 150, y - 22);
             p.Controls.Add(lblConn);
+
+            // 标题栏右上角「关闭」：红色调与其它蓝色功能按钮区分，避免误点
+            Button btnClose = MakeButton(p, "关闭", PW - 62, 6, 52, 22, delegate { ClosePanel(); });
+            btnClose.Name = "btnCloseEcu";
+            btnClose.FlatAppearance.BorderColor = Color.FromArgb(180, 60, 60);
+            btnClose.BackColor = Color.FromArgb(255, 244, 244);
+            btnClose.ForeColor = Color.FromArgb(160, 40, 40);
             y += 4;
 
             // --- 曲线图已按用户要求取消（占高过多、遮挡上方连接控件）---
@@ -761,7 +783,7 @@ namespace ZhEcu
                     }
                     else
                     {
-                        title.Text = "玄云涡喷 ECU 调试面板 v1.2.2";
+                        title.Text = "玄云涡喷 ECU 调试面板 v1.3";
                         title.ForeColor = Color.Black;
                     }
                 }
