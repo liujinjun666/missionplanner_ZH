@@ -16,7 +16,7 @@
 | `feature/ecu-panel` | **玄云 ECU 控件**：飞行数据页 ECU 面板（转速/排气温度/推力/油量等遥测 + 双向控制） | `ecu-panel/` | v1.3 |
 | `feature/net-panel` | **飞控网口调试控件**：NET_P1~P4 四个网口读写、高亮、通讯指示、抓包监听 | `net-panel/` | v1.2 |
 | `feature/serial-monitor` | **遥测通信监听**：监听 MP 当前连接的收发报文、字段/十六进制详情、消息类型单选+多选、STATUSTEXT 打印着色、过滤/保存/导出、发送页（22 条 MAV_CMD，每条命令自带专属参数控件 + 写参数） | `serial-monitor/` | v1.4 |
-| `feature/can-esc` | **CAN 电调遥测**：好盈 / T-Motor CAN(DroneCAN) 电调只读显示（最多 32 路，转速/电压/电流/温度/累计电量） | `can-esc/` | v1.0 |
+| `feature/can-esc` | **CAN 电调遥测**：好盈 / T-Motor CAN(DroneCAN) 电调只读显示（最多 8 路同屏，面板尺寸自适应，转速/电压/电流/温度/累计电量） | `can-esc/` | v1.1 |
 
 工作方式：
 
@@ -82,7 +82,7 @@ serial-monitor/               【feature/serial-monitor】遥测通信监听
   README.md                   使用说明与坑位
 
 can-esc/                     【feature/can-esc】CAN 电调遥测（只读）
-  zh-esc.cs                   好盈 / T-Motor DroneCAN 电调遥测显示（v1.0，最多 32 路）
+  zh-esc.cs                   好盈 / T-Motor DroneCAN 电调遥测显示（v1.1，最多 8 路 + 自适应）
   一键部署zh-esc插件.bat       本机部署（拷贝+校验+可选自动重启 MP）
   README.md                   数据源说明、排查清单与下一轮计划
 
@@ -134,6 +134,7 @@ C:\Program Files (x86)\Mission Planner\plugins\
 
 | 日期 | 项目 | 版本 | 说明 |
 |---|---|---|---|
+| 2026-12-10 | CAN 电调遥测 | v1.1 | 最多同屏 8 路；面板宽度/列数/高度随主窗口与路数自适应（1~4 列，放不下自动滚动）；加包率显示 |
 | 2026-12-10 | CAN 电调遥测 | v1.0 | 新模块：好盈 / T-Motor CAN(DroneCAN) 电调只读显示（MAVLink ESC_TELEMETRY，最多 32 路）；本期不做任何写操作 |
 | 2026-12-10 | ECU 控件 | v1.3 | 面板标题栏右上角加「关闭」按钮（隐藏面板并同步取消工具栏勾选框）；标题与 `Version` 统一为 v1.3 |
 | 2026-12-10 | 网口调试控件 | v1.2 | 面板标题栏右上角加「关闭」按钮（隐藏面板并同步取消工具栏勾选框） |
