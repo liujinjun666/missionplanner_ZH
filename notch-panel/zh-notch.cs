@@ -2,9 +2,9 @@
 //
 // 用途：ArduPilot 谐波陷波滤波器（INS_HNTCH_*）+ 静态陷波（INS_NOTCH_*）配置，
 //       以及 IMU 振动实时监视（MAVLink VIBRATION 241）。
-//       配套「CAN 电调」面板：ESC 遥测模式下基频跟随电调转速；也可从 ECU 遥测的
-//       NAMED_VALUE_FLOAT 转速取涡喷转速算基频（f = RPM / 60）。
-//       转速名可能是 ecu_rpm / ECU_RPM / ECU_RMP，统一转大写后按别名匹配。
+//       配套「CAN 电调」面板：ESC 遥测模式下基频跟随电调转速；也可读我们自己桥接脚本
+//       （ecu-panel/swiwin_ecu_bridge.lua）上报的 ECU_RPM 算基频（f = RPM / 60）。
+//       转速名按大写比对，另兼容 ecu_rpm / ECU_RMP 等写法。
 //
 // 参数来源：ArduPilot 4.x，详见 notch-panel/README.md
 //   INS_HNTCH_ENABLE / MODE / FREQ / BW / ATT / REF / FM_RAT / HMNCS / OPTS
@@ -114,11 +114,12 @@ namespace ZhNotch
 
         static readonly Dictionary<Type, FieldInfo[]> fieldCache = new Dictionary<Type, FieldInfo[]>();
 
-        // ECU 转速的名字匹配必须容错：
-        //   · ArduPilot 的 NAMED_VALUE_FLOAT.name 是定长 char 数组，比较区分大小写；
-        //   · 现役 LHY_motor.lua 里写的是 gcs:send_named_float('ecu_rpm', rpm) —— 全小写；
-        //   · 早前版本还有 'ECU_RMP' 这个笔误写法。
-        // 所以统一转大写再比，并放行常见别名，避免换了脚本就读不到转速。
+        // ECU 转速的名字匹配做容错：
+        //   · 我们自己维护的桥接脚本 ecu-panel/swiwin_ecu_bridge.lua 发的是全大写 ECU_RPM
+        //     （PARAM_PREFIX="ECU_" + "RPM"），这是主用路径；
+        //   · NAMED_VALUE_FLOAT.name 是定长 char 数组，比较区分大小写，所以别处脚本
+        //     写成 ecu_rpm / ECU_RMP 时会读不到；
+        // 统一转大写再比，主用名字精确命中，别名顺带兼容。
         static bool IsRpmName(string n)
         {
             if (string.IsNullOrEmpty(n)) return false;
