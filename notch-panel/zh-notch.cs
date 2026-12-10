@@ -1,4 +1,4 @@
-// zh-notch.cs —— 谐波滤波器调试控件 v1.1
+// zh-notch.cs —— 谐波滤波器调试控件 v1.2
 //
 // 用途：ArduPilot 谐波陷波滤波器（INS_HNTCH_*）+ 静态陷波（INS_NOTCH_*）配置，
 //       以及 IMU 振动实时监视（MAVLink VIBRATION 241）。
@@ -35,7 +35,7 @@ namespace ZhNotch
     public class ZhNotchPlugin : MissionPlanner.Plugin.Plugin
     {
         public override string Name { get { return "ZhNotch"; } }
-        public override string Version { get { return "1.1"; } }
+        public override string Version { get { return "1.2"; } }
         public override string Author { get { return "local"; } }
 
         const int PW = 470;
@@ -609,6 +609,9 @@ namespace ZhNotch
         CheckBox chkH1, chkH2, chkH3, chkH4;
         CheckBox chkOptMulti, chkOptLoop, chkOptDouble;
         CheckBox chkFft, chkNotchEnable;
+        Panel fftHost;
+        Label lblFftHint;
+        readonly Dictionary<string, NumericUpDown> fftNums = new Dictionary<string, NumericUpDown>();
         Button btnRead, btnWrite;
         System.Windows.Forms.Timer timer;
 
@@ -617,6 +620,22 @@ namespace ZhNotch
         // 转速来源：0 自动 / 1 ESC 遥测 / 2 RPM1 / 3 RPM2 / 4 EFI(串口ECU) / 5 ECU 桥接脚本
         static readonly string[] SRC_ITEMS = new string[] {
             "自动（ESC 优先）", "ESC 遥测", "RPM1 传感器", "RPM2 传感器", "EFI / 串口 ECU", "ECU 桥接脚本" };
+
+        // FFT_* 参数（ArduPilot AP_GyroFFT）。取值区间取自官方参数定义。
+        // 名字 - 最小 - 最大 - 小数位 - 说明
+        static readonly string[][] FFT_SPEC = new string[][] {
+            new string[] { "FFT_MINHZ",         "20", "400", "0", "检测下限 Hz" },
+            new string[] { "FFT_MAXHZ",         "20", "495", "0", "检测上限 Hz（Nyquist 内）" },
+            new string[] { "FFT_SAMPLE_MODE",   "0",  "4",   "0", "0陀螺率/1快循环/2半/3三分" },
+            new string[] { "FFT_WINDOW_SIZE",   "32", "1024","0", "窗口点数（2 的幂）" },
+            new string[] { "FFT_WINDOW_OLAP",   "0",  "0.9", "2", "相邻帧重叠比例" },
+            new string[] { "FFT_HMNC_FIT",      "0",  "100", "0", "谐波匹配容差 %（0=不匹配）" },
+            new string[] { "FFT_HMNC_PEAK",     "0",  "5",   "0", "0自动/1中心/2下肩/3上肩/4滚/5俯仰" },
+            new string[] { "FFT_NUM_FRAMES",    "0",  "8",   "0", "保留并平均的帧数" },
+            new string[] { "FFT_SNR_REF",       "0",  "100", "1", "判定有信号的 SNR 门限 dB" },
+            new string[] { "FFT_ATT_REF",       "0",  "100", "0", "算带宽用的衰减电平 dB" },
+            new string[] { "FFT_OPTIONS",       "0",  "3",   "0", "1滤波后FFT / 2核对电机噪声" },
+        };
 
         const string HINT_TEXT =
             "多旋翼/复合翼：源用 ESC 遥测（MODE=3）最省事，8 电机时每电机一套陷波，"
@@ -638,7 +657,7 @@ namespace ZhNotch
 
             int y = 8;
             Label title = new Label();
-            title.Text = "谐波滤波调试 v1.1";
+            title.Text = "谐波滤波调试 v1.2";
             title.Font = new Font("微软雅黑", 10f, FontStyle.Bold);
             title.AutoSize = true;
             title.Location = new Point(10, y);
@@ -761,7 +780,29 @@ namespace ZhNotch
             y += 28;
 
             chkFft = MakeCheck(p, "FFT 使能（FFT_ENABLE）", 10, y, false);
-            y += 26;
+            chkFft.CheckedChanged += delegate
+            {
+                Status("FFT 使能改完要重启飞控；重启后 FFT_* 参数才会出现在参数表，再点「重扫 FFT 参数」。");
+            };
+            Button btnFftScan = MakeButton(p, "重扫 FFT 参数", 184, y - 2, 108, 22, delegate { BuildFftRows(); LoadFftValues(); });
+            btnFftScan.Name = "btnFftScan";
+            y += 24;
+
+            lblFftHint = MakeLabel(p, "FFT_* 参数是「启用后才存在」的：FFT_ENABLE=1 并重启飞控，才会被下载到。", 10, y, true);
+            lblFftHint.MaximumSize = new Size(PW - 24, 0);
+            y += 34;
+
+            // FFT_* 参数不能写死名字：是否出现取决于固件 + FFT_ENABLE + 重启，
+            // 所以这里放一个固定高度的滚动容器，按飞控实际下载到的参数动态生成行。
+            fftHost = new Panel();
+            fftHost.Location = new Point(10, y);
+            fftHost.Size = new Size(PW - 44, 126);
+            fftHost.AutoScroll = true;
+            fftHost.BorderStyle = BorderStyle.FixedSingle;
+            fftHost.BackColor = Color.White;   // 固定白底 + 黑字，深浅主题都清楚
+            p.Controls.Add(fftHost);
+            y += 132;
+            BuildFftRows();
 
             // ---- 静态陷波 ----
             MakeSection(p, "静态陷波 INS_NOTCH_*", y);
@@ -1058,7 +1099,7 @@ namespace ZhNotch
             {
                 cmbEnable.SelectedIndex = ToInt(snap, "INS_HNTCH_ENABLE") > 0 ? 1 : 0;
                 int mode = ToInt(snap, "INS_HNTCH_MODE");
-                if (mode < 0 || mode > 3) mode = 0;
+                if (mode < 0 || mode > 5) mode = 0;   // 0~5：0 固定 / 1 油门 / 2 RPM1 / 3 ESC / 4 FFT / 5 RPM2
                 cmbMode.SelectedIndex = mode;
                 SetNum(numFreq, "INS_HNTCH_FREQ", 80);
                 SetNum(numBw, "INS_HNTCH_BW", 20);
@@ -1093,12 +1134,115 @@ namespace ZhNotch
             if (snap.ContainsKey("INS_NOTCH_BW")) SetNum(numNotchBw, "INS_NOTCH_BW", 20);
             if (snap.ContainsKey("INS_NOTCH_ATT")) SetNum(numNotchAtt, "INS_NOTCH_ATT", 40);
 
+            // FFT_* 是否出现取决于固件 + FFT_ENABLE + 重启，每次读取都重扫一遍
+            BuildFftRows();
+            LoadFftValues();
+
             if (hasHntch)
             {
                 loadedOnce = true;
                 string s = string.Format("已读取 {0} 项。", snap.Count);
                 if (missing.Count > 0) s += "  缺失：" + string.Join(", ", missing.ToArray());
+                if (fftNums.Count > 0) s += string.Format("  FFT 参数 {0} 项。", fftNums.Count);
                 Status(s);
+            }
+        }
+
+        // ───────── FFT_* 动态参数 ─────────
+        void AddFftText(string text, int y)
+        {
+            Label l = new Label();
+            l.Text = text;
+            l.AutoSize = true;
+            l.MaximumSize = new Size(fftHost.ClientSize.Width - 10, 0);
+            l.Location = new Point(4, y);
+            l.Font = new Font("微软雅黑", 8.5f);
+            l.ForeColor = Color.FromArgb(90, 90, 90);
+            fftHost.Controls.Add(l);
+        }
+
+        // 按飞控实际下载到的参数生成 FFT 行；没有参数就给出下一步该做什么。
+        void BuildFftRows()
+        {
+            if (fftHost == null || fftHost.IsDisposed) return;
+            fftHost.SuspendLayout();
+            try
+            {
+                while (fftHost.Controls.Count > 0) fftHost.Controls.RemoveAt(0);
+                fftNums.Clear();
+                fftHost.AutoScrollMinSize = new Size(0, 0);
+
+                if (!Connected()) { AddFftText("未连接飞控。", 4); return; }
+                if (!HasParam("FFT_ENABLE")) { AddFftText("飞控没有 FFT_ENABLE：固件未开 FFT，或参数表还没下载。", 4); return; }
+
+                int yy = 4;
+                foreach (string[] sp in FFT_SPEC)
+                {
+                    if (!HasParam(sp[0])) continue;
+
+                    Label l = new Label();
+                    l.Text = sp[0].Substring(4);
+                    l.AutoSize = false;
+                    l.Size = new Size(124, 20);
+                    l.Location = new Point(4, yy + 3);
+                    l.Font = new Font("微软雅黑", 8.5f);
+                    l.ForeColor = Color.Black;
+                    fftHost.Controls.Add(l);
+
+                    NumericUpDown nb = new NumericUpDown();
+                    nb.Minimum = decimal.Parse(sp[1]);
+                    nb.Maximum = decimal.Parse(sp[2]);
+                    nb.DecimalPlaces = int.Parse(sp[3]);
+                    nb.Increment = nb.DecimalPlaces > 0 ? 0.1m : 1m;
+                    nb.Width = 64;
+                    nb.BorderStyle = BorderStyle.FixedSingle;
+                    nb.Location = new Point(130, yy);
+                    nb.BackColor = Color.White;
+                    nb.ForeColor = Color.Black;
+                    fftHost.Controls.Add(nb);
+                    fftNums[sp[0]] = nb;
+
+                    Label h = new Label();
+                    h.Text = sp[4];
+                    h.AutoSize = false;
+                    h.Size = new Size(196, 18);
+                    h.Location = new Point(200, yy + 4);
+                    h.Font = new Font("微软雅黑", 7.5f);
+                    h.ForeColor = Color.FromArgb(110, 110, 110);
+                    fftHost.Controls.Add(h);
+
+                    yy += 24;
+                }
+
+                if (fftNums.Count == 0)
+                {
+                    AddFftText("参数表里没有 FFT_*：先勾选「FFT 使能」→ 写入 → 重启飞控，"
+                        + "重启后点「重扫 FFT 参数」。", 4);
+                }
+                else
+                {
+                    fftHost.AutoScrollMinSize = new Size(0, yy + 4);
+                }
+            }
+            catch { }
+            finally { fftHost.ResumeLayout(); }
+        }
+
+        void LoadFftValues()
+        {
+            foreach (KeyValuePair<string, NumericUpDown> kv in fftNums)
+            {
+                if (kv.Value == null || kv.Value.IsDisposed) continue;
+                double v = P(kv.Key);
+                snap[kv.Key] = v;           // 让 AddChg 能看到这些参数
+                try
+                {
+                    decimal d = (decimal)v;
+                    if (d < kv.Value.Minimum) d = kv.Value.Minimum;
+                    if (d > kv.Value.Maximum) d = kv.Value.Maximum;
+                    kv.Value.Value = d;
+                }
+                catch { }
             }
         }
 
@@ -1166,6 +1310,11 @@ namespace ZhNotch
             AddChg(changes, "INS_GYRO_FILTER", (double)numGyro.Value);
             AddChg(changes, "INS_ACCEL_FILTER", (double)numAccel.Value);
             AddChg(changes, "FFT_ENABLE", chkFft.Checked ? 1 : 0);
+            foreach (KeyValuePair<string, NumericUpDown> kv in fftNums)
+            {
+                if (kv.Value == null || kv.Value.IsDisposed) continue;
+                AddChg(changes, kv.Key, (double)kv.Value.Value);
+            }
             AddChg(changes, "INS_NOTCH_ENABLE", chkNotchEnable.Checked ? 1 : 0);
             AddChg(changes, "INS_NOTCH_FREQ", (double)numNotchFreq.Value);
             AddChg(changes, "INS_NOTCH_BW", (double)numNotchBw.Value);
