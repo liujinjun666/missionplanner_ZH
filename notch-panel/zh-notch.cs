@@ -1,4 +1,4 @@
-// zh-notch.cs —— 谐波滤波器调试控件 v1.2
+// zh-notch.cs —— 谐波滤波器调试控件 v1.3
 //
 // 用途：ArduPilot 谐波陷波滤波器（INS_HNTCH_*）+ 静态陷波（INS_NOTCH_*）配置，
 //       以及 IMU 振动实时监视（MAVLink VIBRATION 241）。
@@ -35,10 +35,10 @@ namespace ZhNotch
     public class ZhNotchPlugin : MissionPlanner.Plugin.Plugin
     {
         public override string Name { get { return "ZhNotch"; } }
-        public override string Version { get { return "1.2"; } }
+        public override string Version { get { return "1.3"; } }
         public override string Author { get { return "local"; } }
 
-        const int PW = 470;
+        const int PW = 500;
         const uint MSG_VIBRATION = 241;
         const uint MSG_NAMED_VALUE_FLOAT = 251;
         const uint MSG_RPM = 226;
@@ -600,12 +600,15 @@ namespace ZhNotch
 
         // ───────── 面板 ─────────
         VibeChart chart;
-        Label lblState, lblVibe, lblRpm, lblHarm, lblHint, lblStatus;
+        Label lblState, lblVibe, lblRpm, lblHarm, lblStatus;
         ComboBox cmbEnable, cmbMode, cmbSrc;
         NumericUpDown numFreq, numBw, numAtt, numRef, numFmRat;
         NumericUpDown numGyro, numAccel;
         NumericUpDown numNotchFreq, numNotchBw, numNotchAtt;
         NumericUpDown numManualRpm;
+        NumericUpDown numLogMask, numLogOpt, numRawOpt;
+        TabControl tabs;
+        TabPage pgHntch, pgFft, pgNotch, pgLog;
         CheckBox chkH1, chkH2, chkH3, chkH4;
         CheckBox chkOptMulti, chkOptLoop, chkOptDouble;
         CheckBox chkFft, chkNotchEnable;
@@ -657,7 +660,7 @@ namespace ZhNotch
 
             int y = 8;
             Label title = new Label();
-            title.Text = "谐波滤波调试 v1.2";
+            title.Text = "谐波滤波调试 v1.3";
             title.Font = new Font("微软雅黑", 10f, FontStyle.Bold);
             title.AutoSize = true;
             title.Location = new Point(10, y);
@@ -685,6 +688,7 @@ namespace ZhNotch
             p.Controls.Add(btnClose);
             y += 26;
 
+            // 振动实时值 + 曲线：四页共用，放分页外面，切页时也能一直看
             lblVibe = MakeLabel(p, "振动 X —  Y —  Z —   削波 0/0/0", 10, y, false);
             y += 22;
 
@@ -695,147 +699,45 @@ namespace ZhNotch
             p.Controls.Add(chart);
             y += 110;
 
-            // ---- 基频助手 ----
-            MakeSection(p, "基频助手（f = 转速 ÷ 60）", y);
-            y += 22;
+            // ---- 四个分页 ----
+            tabs = new TabControl();
+            tabs.Font = new Font("微软雅黑", 9f);
+            tabs.Location = new Point(6, y);
+            p.Controls.Add(tabs);
 
-            MakeLabel(p, "来源", 10, y + 4, true);
-            cmbSrc = MakeCombo(p, 46, y, 150, SRC_ITEMS, 0);
-            cmbSrc.Name = "cmbSrc";
-            Button btnUseRpm = MakeButton(p, "取当前转速", 204, y - 1, 104, 24, delegate { UseRpm(cmbSrc.SelectedIndex); });
-            btnUseRpm.Name = "btnUseRpm";
-            y += 28;
+            pgHntch = MakePage("谐波滤波设置");
+            pgFft = MakePage("FFT 设置");
+            pgNotch = MakePage("静态滤波设置");
+            pgLog = MakePage("日志分析参数");
 
-            MakeLabel(p, "手动转速", 10, y + 4, true);
-            numManualRpm = MakeNum(p, 74, y, 90, 0, 200000, 0, 0);
-            MakeButton(p, "算基频", 170, y - 1, 66, 24, delegate { CalcFromManual(); });
-            y += 28;
-
-            lblRpm = MakeLabel(p, "转速 —", 10, y, true);
-            lblRpm.MaximumSize = new Size(PW - 24, 0);
-            y += 54;   // 摘要 + 诊断行，最多折三行
-
-            lblHarm = MakeLabel(p, "1阶 —  2阶 —  3阶 —  4阶 —", 10, y, true);
-            y += 26;
-
-            // ---- 谐波陷波 ----
-            MakeSection(p, "谐波陷波 INS_HNTCH_*", y);
-            y += 22;
-
-            MakeLabel(p, "启用", 10, y + 4, true);
-            cmbEnable = MakeCombo(p, 46, y, 90, new string[] { "0 关闭", "1 启用" }, 0);
-            MakeLabel(p, "跟踪模式", 150, y + 4, true);
-            cmbMode = MakeCombo(p, 216, y, 168, new string[] {
-                "0 固定频率", "1 油门", "2 转速传感器1", "3 ESC 遥测（推荐）",
-                "4 飞行中 FFT", "5 转速传感器2" }, 0);
-            y += 28;
-
-            MakeLabel(p, "基频 FREQ", 10, y + 4, true);
-            numFreq = MakeNum(p, 78, y, 70, 10, 2000, 80, 0);
-            MakeLabel(p, "Hz", 152, y + 4, true);
-            MakeLabel(p, "带宽 BW", 200, y + 4, true);
-            numBw = MakeNum(p, 262, y, 70, 1, 500, 20, 0);
-            MakeLabel(p, "Hz", 336, y + 4, true);
-            y += 28;
-
-            MakeLabel(p, "衰减 ATT", 10, y + 4, true);
-            numAtt = MakeNum(p, 78, y, 70, 5, 80, 40, 0);
-            MakeLabel(p, "dB", 152, y + 4, true);
-            MakeLabel(p, "参考 REF", 200, y + 4, true);
-            numRef = MakeNum(p, 262, y, 70, 0, 1, 1, 2);
-            y += 28;
-
-            MakeLabel(p, "频率比 FM_RAT", 10, y + 4, true);
-            numFmRat = MakeNum(p, 100, y, 60, 0.1m, 2, 1, 2);
-            MakeLabel(p, "谐波 HMNCS", 180, y + 4, true);
-            chkH1 = MakeCheck(p, "1阶", 250, y, true);
-            chkH2 = MakeCheck(p, "2阶", 296, y, false);
-            chkH3 = MakeCheck(p, "3阶", 342, y, false);
-            chkH4 = MakeCheck(p, "4阶", 388, y, false);
-            chkH1.CheckedChanged += delegate { hmncsTouched = true; };
-            chkH2.CheckedChanged += delegate { hmncsTouched = true; };
-            chkH3.CheckedChanged += delegate { hmncsTouched = true; };
-            chkH4.CheckedChanged += delegate { hmncsTouched = true; };
-            y += 28;
-
-            MakeLabel(p, "选项 OPTS", 10, y + 4, true);
-            chkOptMulti = MakeCheck(p, "多源", 78, y, false);
-            chkOptLoop = MakeCheck(p, "循环率", 134, y, false);
-            chkOptDouble = MakeCheck(p, "双陷波", 196, y, false);
-            chkOptMulti.CheckedChanged += delegate { optsTouched = true; };
-            chkOptLoop.CheckedChanged += delegate { optsTouched = true; };
-            chkOptDouble.CheckedChanged += delegate { optsTouched = true; };
-            y += 28;
-
-            // ---- 低通 / 日志 ----
-            MakeSection(p, "低通与日志", y);
-            y += 22;
-
-            MakeLabel(p, "陀螺低通", 10, y + 4, true);
-            numGyro = MakeNum(p, 74, y, 60, 5, 200, 20, 0);
-            MakeLabel(p, "Hz", 138, y + 4, true);
-            MakeLabel(p, "加速度低通", 176, y + 4, true);
-            numAccel = MakeNum(p, 250, y, 60, 5, 200, 20, 0);
-            MakeLabel(p, "Hz", 314, y + 4, true);
-            y += 28;
-
-            chkFft = MakeCheck(p, "FFT 使能（FFT_ENABLE）", 10, y, false);
-            chkFft.CheckedChanged += delegate
-            {
-                Status("FFT 使能改完要重启飞控；重启后 FFT_* 参数才会出现在参数表，再点「重扫 FFT 参数」。");
-            };
-            Button btnFftScan = MakeButton(p, "重扫 FFT 参数", 184, y - 2, 108, 22, delegate { BuildFftRows(); LoadFftValues(); });
-            btnFftScan.Name = "btnFftScan";
-            y += 24;
-
-            lblFftHint = MakeLabel(p, "FFT_* 参数是「启用后才存在」的：FFT_ENABLE=1 并重启飞控，才会被下载到。", 10, y, true);
-            lblFftHint.MaximumSize = new Size(PW - 24, 0);
-            y += 34;
-
-            // FFT_* 参数不能写死名字：是否出现取决于固件 + FFT_ENABLE + 重启，
-            // 所以这里放一个固定高度的滚动容器，按飞控实际下载到的参数动态生成行。
-            fftHost = new Panel();
-            fftHost.Location = new Point(10, y);
-            fftHost.Size = new Size(PW - 44, 126);
-            fftHost.AutoScroll = true;
-            fftHost.BorderStyle = BorderStyle.FixedSingle;
-            fftHost.BackColor = Color.White;   // 固定白底 + 黑字，深浅主题都清楚
-            p.Controls.Add(fftHost);
-            y += 132;
+            BuildHntchPage(pgHntch);
+            BuildFftPage(pgFft);
+            BuildNotchPage(pgNotch);
+            BuildLogPage(pgLog);
             BuildFftRows();
 
-            // ---- 静态陷波 ----
-            MakeSection(p, "静态陷波 INS_NOTCH_*", y);
-            y += 22;
+            // ---- 底部：四页共用的读取/写入与状态行 ----
+            int availH = 760;
+            try
+            {
+                Form mf = Host.MainForm as Form;
+                if (mf != null && !mf.IsDisposed) availH = Math.Max(420, mf.ClientSize.Height - 40);
+            }
+            catch { }
+            int tabsH = availH - y - 84;
+            if (tabsH < 240) tabsH = 240;
+            if (tabsH > 700) tabsH = 700;
+            tabs.Size = new Size(PW - 12, tabsH);
 
-            chkNotchEnable = MakeCheck(p, "启用", 10, y, false);
-            MakeLabel(p, "频率", 76, y + 4, true);
-            numNotchFreq = MakeNum(p, 108, y, 64, 10, 2000, 80, 0);
-            MakeLabel(p, "带宽", 182, y + 4, true);
-            numNotchBw = MakeNum(p, 214, y, 60, 1, 500, 20, 0);
-            MakeLabel(p, "衰减", 282, y + 4, true);
-            numNotchAtt = MakeNum(p, 314, y, 60, 5, 80, 40, 0);
-            y += 30;
-
-            // ---- 按钮 ----
-            btnRead = MakeButton(p, "读取参数", 10, y, 100, 28, delegate { LoadParams(); });
-            btnWrite = MakeButton(p, "写入修改", 118, y, 100, 28, delegate { WriteParams(); });
+            int fy = y + tabsH + 6;
+            btnRead = MakeButton(p, "读取参数", 10, fy, 100, 28, delegate { LoadParams(); });
+            btnWrite = MakeButton(p, "写入修改", 118, fy, 100, 28, delegate { WriteParams(); });
             btnWrite.Enabled = false;
-            y += 34;
+            fy += 32;
 
-            lblStatus = MakeLabel(p, "连接飞控后点「读取参数」。", 10, y, true);
+            lblStatus = MakeLabel(p, "连接飞控后点「读取参数」。", 10, fy, true);
             lblStatus.MaximumSize = new Size(PW - 24, 0);
-            y += 36;   // 状态可能折两行，留足高度
-
-            lblHint = new Label();
-            lblHint.Text = HINT_TEXT;
-            lblHint.AutoSize = true;
-            lblHint.MaximumSize = new Size(PW - 20, 0);
-            lblHint.Font = new Font("微软雅黑", 8.5f);
-            lblHint.Location = new Point(10, y);
-            p.Controls.Add(lblHint);
-            Reg(lblHint, true);
-            y += Math.Max(40, lblHint.Height) + 8;
+            fy += 34;
 
             // 拖动把手
             title.MouseDown += OnMouseDown;
@@ -845,22 +747,231 @@ namespace ZhNotch
             lblVibe.MouseMove += OnMouseMove;
             lblVibe.MouseUp += OnMouseUp;
 
-            // 高度自适应：内容超高时整体滚动
-            int contentH = y + 10;
-            int availH = 760;
-            try
-            {
-                Form mf = Host.MainForm as Form;
-                if (mf != null && !mf.IsDisposed) availH = Math.Max(320, mf.ClientSize.Height - 40);
-            }
-            catch { }
-            p.AutoScroll = true;
-            int finalH = Math.Min(contentH, availH);
-            if (contentH > finalH) p.AutoScrollMinSize = new Size(0, contentH);
-            p.Size = new Size(PW, finalH);
+            p.Size = new Size(PW, fy + 6);
 
             EnsureTimer();
             return p;
+        }
+
+        TabPage MakePage(string text)
+        {
+            TabPage tp = new TabPage(text);
+            tp.BackColor = themeBg;
+            tp.ForeColor = themeFore;
+            tp.AutoScroll = true;
+            tp.Padding = new Padding(2);
+            tabs.TabPages.Add(tp);
+            return tp;
+        }
+
+        // 说明文字（小字灰），用于每页底部的提示
+        Label MakeNote(Panel pg, string text, int y, int w)
+        {
+            Label l = new Label();
+            l.Text = text;
+            l.AutoSize = true;
+            l.MaximumSize = new Size(w, 0);
+            l.Font = new Font("微软雅黑", 8.5f);
+            l.Location = new Point(10, y);
+            pg.Controls.Add(l);
+            Reg(l, true);
+            return l;
+        }
+
+        // ───── 第 1 页：谐波滤波设置 ─────
+        void BuildHntchPage(Panel pg)
+        {
+            int y = 8;
+            MakeSection(pg, "基频助手（f = 转速 ÷ 60）", y);
+            y += 24;
+
+            MakeLabel(pg, "来源", 10, y + 4, true);
+            cmbSrc = MakeCombo(pg, 46, y, 150, SRC_ITEMS, 0);
+            cmbSrc.Name = "cmbSrc";
+            Button btnUseRpm = MakeButton(pg, "取当前转速", 204, y - 1, 104, 24, delegate { UseRpm(cmbSrc.SelectedIndex); });
+            btnUseRpm.Name = "btnUseRpm";
+            y += 28;
+
+            MakeLabel(pg, "手动转速", 10, y + 4, true);
+            numManualRpm = MakeNum(pg, 74, y, 90, 0, 200000, 0, 0);
+            MakeButton(pg, "算基频", 170, y - 1, 66, 24, delegate { CalcFromManual(); });
+            y += 28;
+
+            lblRpm = MakeLabel(pg, "转速 —", 10, y, true);
+            lblRpm.MaximumSize = new Size(PW - 60, 0);
+            y += 54;   // 摘要 + 诊断行，最多折三行
+
+            lblHarm = MakeLabel(pg, "1阶 —  2阶 —  3阶 —  4阶 —", 10, y, true);
+            y += 26;
+
+            // ---- 谐波陷波 ----
+            MakeSection(pg, "谐波陷波 INS_HNTCH_*", y);
+            y += 24;
+
+            MakeLabel(pg, "启用", 10, y + 4, true);
+            cmbEnable = MakeCombo(pg, 46, y, 90, new string[] { "0 关闭", "1 启用" }, 0);
+            MakeLabel(pg, "跟踪模式", 150, y + 4, true);
+            cmbMode = MakeCombo(pg, 216, y, 176, new string[] {
+                "0 固定频率", "1 油门", "2 转速传感器1", "3 ESC 遥测（推荐）",
+                "4 飞行中 FFT", "5 转速传感器2" }, 0);
+            y += 28;
+
+            MakeLabel(pg, "基频 FREQ", 10, y + 4, true);
+            numFreq = MakeNum(pg, 78, y, 70, 10, 2000, 80, 0);
+            MakeLabel(pg, "Hz", 152, y + 4, true);
+            MakeLabel(pg, "带宽 BW", 200, y + 4, true);
+            numBw = MakeNum(pg, 262, y, 70, 1, 500, 20, 0);
+            MakeLabel(pg, "Hz", 336, y + 4, true);
+            y += 28;
+
+            MakeLabel(pg, "衰减 ATT", 10, y + 4, true);
+            numAtt = MakeNum(pg, 78, y, 70, 5, 80, 40, 0);
+            MakeLabel(pg, "dB", 152, y + 4, true);
+            MakeLabel(pg, "参考 REF", 200, y + 4, true);
+            numRef = MakeNum(pg, 262, y, 70, 0, 1, 1, 2);
+            y += 28;
+
+            MakeLabel(pg, "频率比 FM_RAT", 10, y + 4, true);
+            numFmRat = MakeNum(pg, 100, y, 60, 0.1m, 2, 1, 2);
+            MakeLabel(pg, "谐波 HMNCS", 180, y + 4, true);
+            chkH1 = MakeCheck(pg, "1阶", 250, y, true);
+            chkH2 = MakeCheck(pg, "2阶", 296, y, false);
+            chkH3 = MakeCheck(pg, "3阶", 342, y, false);
+            chkH4 = MakeCheck(pg, "4阶", 388, y, false);
+            chkH1.CheckedChanged += delegate { hmncsTouched = true; };
+            chkH2.CheckedChanged += delegate { hmncsTouched = true; };
+            chkH3.CheckedChanged += delegate { hmncsTouched = true; };
+            chkH4.CheckedChanged += delegate { hmncsTouched = true; };
+            y += 28;
+
+            MakeLabel(pg, "选项 OPTS", 10, y + 4, true);
+            chkOptMulti = MakeCheck(pg, "多源", 78, y, false);
+            chkOptLoop = MakeCheck(pg, "循环率", 134, y, false);
+            chkOptDouble = MakeCheck(pg, "双陷波", 196, y, false);
+            chkOptMulti.CheckedChanged += delegate { optsTouched = true; };
+            chkOptLoop.CheckedChanged += delegate { optsTouched = true; };
+            chkOptDouble.CheckedChanged += delegate { optsTouched = true; };
+            y += 30;
+
+            // ---- 低通（和陷波配合，放同一页）----
+            MakeSection(pg, "低通 INS_GYRO_FILTER / INS_ACCEL_FILTER", y);
+            y += 24;
+
+            MakeLabel(pg, "陀螺低通", 10, y + 4, true);
+            numGyro = MakeNum(pg, 74, y, 60, 5, 200, 20, 0);
+            MakeLabel(pg, "Hz", 138, y + 4, true);
+            MakeLabel(pg, "加速度低通", 176, y + 4, true);
+            numAccel = MakeNum(pg, 250, y, 60, 5, 200, 20, 0);
+            MakeLabel(pg, "Hz", 314, y + 4, true);
+            y += 30;
+
+            Label note = MakeNote(pg,
+                "陷波只压窄带峰值，宽带噪声靠低通。基频高于低通截止频率时，先把低通提上来再设陷波。",
+                y, PW - 34);
+            y += Math.Max(34, note.Height) + 8;
+        }
+
+        // ───── 第 2 页：FFT 设置 ─────
+        void BuildFftPage(Panel pg)
+        {
+            int y = 8;
+            MakeSection(pg, "飞行中 FFT（FFT_*）", y);
+            y += 24;
+
+            chkFft = MakeCheck(pg, "FFT 使能（FFT_ENABLE）", 10, y, false);
+            chkFft.CheckedChanged += delegate
+            {
+                Status("FFT 使能改完要重启飞控；重启后 FFT_* 参数才会出现在参数表，再点「重扫 FFT 参数」。");
+            };
+            Button btnFftScan = MakeButton(pg, "重扫 FFT 参数", 190, y - 2, 108, 22, delegate { BuildFftRows(); LoadFftValues(); });
+            btnFftScan.Name = "btnFftScan";
+            y += 24;
+
+            lblFftHint = MakeLabel(pg, "FFT_* 是「启用后才存在」的参数：FFT_ENABLE=1 并重启飞控，才会被下载到。", 10, y, true);
+            lblFftHint.MaximumSize = new Size(PW - 32, 0);
+            y += 36;
+
+            // 参数行按飞控实际下载到的 FFT_* 动态生成，容器高度跟着内容走（本页可滚动）
+            fftHost = new Panel();
+            fftHost.Location = new Point(10, y);
+            fftHost.Size = new Size(PW - 40, 96);
+            fftHost.BorderStyle = BorderStyle.FixedSingle;
+            fftHost.BackColor = Color.White;   // 固定白底 + 黑字，深浅主题都清楚
+            pg.Controls.Add(fftHost);
+            y += 102;
+
+            MakeNote(pg,
+                "用法一：INS_HNTCH_MODE=4 直接用 FFT 峰值驱动陷波（F7/H7 才算得动）。\n"
+                + "用法二：用 FFT 在飞行中核对 ESC/转速传感器给的基频对不对上电机噪声（FFT_OPTIONS 位 1=滤波后 FFT，2=核对电机噪声）。",
+                y, PW - 34);
+        }
+
+        // ───── 第 3 页：静态滤波设置 ─────
+        void BuildNotchPage(Panel pg)
+        {
+            int y = 8;
+            MakeSection(pg, "静态陷波 INS_NOTCH_*", y);
+            y += 24;
+
+            chkNotchEnable = MakeCheck(pg, "启用", 10, y, false);
+            MakeLabel(pg, "频率", 76, y + 4, true);
+            numNotchFreq = MakeNum(pg, 108, y, 64, 10, 2000, 80, 0);
+            MakeLabel(pg, "带宽", 182, y + 4, true);
+            numNotchBw = MakeNum(pg, 214, y, 60, 1, 500, 20, 0);
+            MakeLabel(pg, "衰减", 282, y + 4, true);
+            numNotchAtt = MakeNum(pg, 314, y, 60, 5, 80, 40, 0);
+            y += 32;
+
+            MakeNote(pg,
+                "静态陷波频率固定，不跟转速走 —— 只用来压「结构共振」（机架、起落架、负载的固定频率），"
+                + "不解决电机基频。电机噪声请用第 1 页的谐波陷波。\n\n"
+                + "频率从日志频谱（FilterReview）里读：找一条不随油门移动的尖峰。带宽取 ±5~10 Hz，"
+                + "衰减 20~40 dB 足够，别和动态陷波叠在同一频率上。", y, PW - 34);
+        }
+
+        // ───── 第 4 页：日志分析参数 ─────
+        void BuildLogPage(Panel pg)
+        {
+            int y = 8;
+            MakeSection(pg, "IMU 频谱日志采样", y);
+            y += 24;
+
+            MakeLabel(pg, "采样 IMU", 10, y + 4, true);
+            numLogMask = MakeNum(pg, 84, y, 56, 0, 7, 1, 0);
+            MakeLabel(pg, "INS_LOG_BAT_MASK", 148, y + 4, true);
+            y += 24;
+            Label h1 = MakeNote(pg, "位 0=IMU1 / 1=IMU2 / 2=IMU3，一般填 1；改完需重启。", y, PW - 34);
+            y += Math.Max(20, h1.Height) + 6;
+
+            MakeLabel(pg, "采样选项", 10, y + 4, true);
+            numLogOpt = MakeNum(pg, 84, y, 56, 0, 7, 4, 0);
+            MakeLabel(pg, "INS_LOG_BAT_OPT", 148, y + 4, true);
+            y += 24;
+            Label h2 = MakeNote(pg, "位 1=传感器全速采样 / 2=滤波后 / 4=滤波前后都采。看频谱一般填 4。", y, PW - 34);
+            y += Math.Max(20, h2.Height) + 6;
+
+            MakeLabel(pg, "4.5+ 原始日志", 10, y + 4, true);
+            numRawOpt = MakeNum(pg, 84, y, 56, 0, 15, 0, 0);
+            MakeLabel(pg, "INS_RAW_LOG_OPT", 148, y + 4, true);
+            y += 24;
+            Label h3 = MakeNote(pg, "位 1=仅主陀螺 / 2=全部陀螺 / 4=滤波后 / 8=滤波前后。4.5+ 推荐 10（全部陀螺 + 前后都采）。",
+                y, PW - 34);
+            y += Math.Max(20, h3.Height) + 10;
+
+            MakeSection(pg, "取数流程", y);
+            y += 24;
+
+            Label steps = MakeNote(pg,
+                "1. 先完成 PID 调参，飞机能平稳悬停/平飞\n"
+                + "2. 本页设好采样参数（旧固件用 BAT_*，4.5+ 用 RAW_LOG_OPT）\n"
+                + "3. 飞一段有代表性的动作，落地 disarm 后取日志\n"
+                + "4. 用 ArduPilot FilterReview（或 MP 的「日志分析」页）看 IMU 频谱\n"
+                + "5. 把基频/带宽/衰减填回第 1 页，再飞一段复测，-40dB 以下就够",
+                y, PW - 34);
+            y += Math.Max(96, steps.Height) + 8;
+
+            Label hint = MakeNote(pg, HINT_TEXT, y, PW - 34);
+            y += Math.Max(34, hint.Height) + 8;
         }
 
         void EnsureTimer()
@@ -1047,7 +1158,8 @@ namespace ZhNotch
             "INS_HNTCH_ATT", "INS_HNTCH_REF", "INS_HNTCH_FM_RAT", "INS_HNTCH_HMNCS",
             "INS_HNTCH_OPTS",
             "INS_GYRO_FILTER", "INS_ACCEL_FILTER", "FFT_ENABLE",
-            "INS_NOTCH_ENABLE", "INS_NOTCH_FREQ", "INS_NOTCH_BW", "INS_NOTCH_ATT"
+            "INS_NOTCH_ENABLE", "INS_NOTCH_FREQ", "INS_NOTCH_BW", "INS_NOTCH_ATT",
+            "INS_LOG_BAT_MASK", "INS_LOG_BAT_OPT", "INS_RAW_LOG_OPT"
         };
 
         static bool Connected()
@@ -1133,6 +1245,9 @@ namespace ZhNotch
             if (snap.ContainsKey("INS_NOTCH_FREQ")) SetNum(numNotchFreq, "INS_NOTCH_FREQ", 80);
             if (snap.ContainsKey("INS_NOTCH_BW")) SetNum(numNotchBw, "INS_NOTCH_BW", 20);
             if (snap.ContainsKey("INS_NOTCH_ATT")) SetNum(numNotchAtt, "INS_NOTCH_ATT", 40);
+            if (snap.ContainsKey("INS_LOG_BAT_MASK")) SetNum(numLogMask, "INS_LOG_BAT_MASK", 1);
+            if (snap.ContainsKey("INS_LOG_BAT_OPT")) SetNum(numLogOpt, "INS_LOG_BAT_OPT", 4);
+            if (snap.ContainsKey("INS_RAW_LOG_OPT")) SetNum(numRawOpt, "INS_RAW_LOG_OPT", 10);
 
             // FFT_* 是否出现取决于固件 + FFT_ENABLE + 重启，每次读取都重扫一遍
             BuildFftRows();
@@ -1161,6 +1276,21 @@ namespace ZhNotch
             fftHost.Controls.Add(l);
         }
 
+        string fftSig = "";   // 当前已生成的 FFT 参数名集合签名
+
+        // 清空 FFT 行并真正 Dispose，避免反复重扫攒下 GDI 句柄
+        void ClearFftRows()
+        {
+            while (fftHost.Controls.Count > 0)
+            {
+                Control c = fftHost.Controls[0];
+                fftHost.Controls.RemoveAt(0);
+                try { c.Dispose(); } catch { }
+            }
+            fftNums.Clear();
+            fftHost.Height = 96;
+        }
+
         // 按飞控实际下载到的参数生成 FFT 行；没有参数就给出下一步该做什么。
         void BuildFftRows()
         {
@@ -1168,12 +1298,22 @@ namespace ZhNotch
             fftHost.SuspendLayout();
             try
             {
-                while (fftHost.Controls.Count > 0) fftHost.Controls.RemoveAt(0);
-                fftNums.Clear();
-                fftHost.AutoScrollMinSize = new Size(0, 0);
+                if (!Connected()) { ClearFftRows(); AddFftText("未连接飞控。", 4); return; }
+                if (!HasParam("FFT_ENABLE")) { ClearFftRows(); AddFftText("飞控没有 FFT_ENABLE：固件未开 FFT，或参数表还没下载。", 4); return; }
 
-                if (!Connected()) { AddFftText("未连接飞控。", 4); return; }
-                if (!HasParam("FFT_ENABLE")) { AddFftText("飞控没有 FFT_ENABLE：固件未开 FFT，或参数表还没下载。", 4); return; }
+                // 参数集合没变就不重建控件：自动读取会重试 10 次，避免反复重建把焦点和输入冲掉
+                string sig = "";
+                foreach (string[] sp in FFT_SPEC) if (HasParam(sp[0])) sig += sp[0] + ",";
+                if (sig.Length == 0)
+                {
+                    ClearFftRows();
+                    AddFftText("参数表里没有 FFT_*：先勾选「FFT 使能」→ 写入 → 重启飞控，"
+                        + "重启后点「重扫 FFT 参数」。", 4);
+                    fftSig = sig;
+                    return;
+                }
+                if (sig == fftSig && fftNums.Count > 0) return;
+                ClearFftRows();
 
                 int yy = 4;
                 foreach (string[] sp in FFT_SPEC)
@@ -1214,15 +1354,8 @@ namespace ZhNotch
                     yy += 24;
                 }
 
-                if (fftNums.Count == 0)
-                {
-                    AddFftText("参数表里没有 FFT_*：先勾选「FFT 使能」→ 写入 → 重启飞控，"
-                        + "重启后点「重扫 FFT 参数」。", 4);
-                }
-                else
-                {
-                    fftHost.AutoScrollMinSize = new Size(0, yy + 4);
-                }
+                fftHost.Height = yy + 6;
+                fftSig = sig;
             }
             catch { }
             finally { fftHost.ResumeLayout(); }
@@ -1319,6 +1452,9 @@ namespace ZhNotch
             AddChg(changes, "INS_NOTCH_FREQ", (double)numNotchFreq.Value);
             AddChg(changes, "INS_NOTCH_BW", (double)numNotchBw.Value);
             AddChg(changes, "INS_NOTCH_ATT", (double)numNotchAtt.Value);
+            AddChg(changes, "INS_LOG_BAT_MASK", (double)numLogMask.Value);
+            AddChg(changes, "INS_LOG_BAT_OPT", (double)numLogOpt.Value);
+            AddChg(changes, "INS_RAW_LOG_OPT", (double)numRawOpt.Value);
 
             if (changes.Count == 0) { Status("没有修改，无需写入。"); return; }
 
