@@ -3,7 +3,8 @@
 // 用途：ArduPilot 谐波陷波滤波器（INS_HNTCH_*）+ 静态陷波（INS_NOTCH_*）配置，
 //       以及 IMU 振动实时监视（MAVLink VIBRATION 241）。
 //       配套「CAN 电调」面板：ESC 遥测模式下基频跟随电调转速；也可从 ECU 遥测的
-//       ECU_RPM 取涡喷转速算基频（f = RPM / 60）。
+//       NAMED_VALUE_FLOAT 转速取涡喷转速算基频（f = RPM / 60）。
+//       转速名可能是 ecu_rpm / ECU_RPM / ECU_RMP，统一转大写后按别名匹配。
 //
 // 参数来源：ArduPilot 4.x，详见 notch-panel/README.md
 //   INS_HNTCH_ENABLE / MODE / FREQ / BW / ATT / REF / FM_RAT / HMNCS / OPTS
@@ -72,6 +73,7 @@ namespace ZhNotch
         volatile float vX, vY, vZ;
         volatile int clip0, clip1, clip2;
         volatile float ecuRpm;
+        volatile string rpmSrcName = "";
         DateTime lastVibe = DateTime.MinValue;
         DateTime lastRpm = DateTime.MinValue;
 
@@ -99,9 +101,10 @@ namespace ZhNotch
                 {
                     FieldInfo[] fs = Fields(d);
                     string n = Str(d, fs, "name");
-                    if (n == "ECU_RPM")
+                    if (IsRpmName(n))
                     {
                         ecuRpm = F(d, fs, "value");
+                        rpmSrcName = n.Trim().TrimEnd('\0').ToUpperInvariant();
                         lastRpm = DateTime.Now;
                     }
                 }
@@ -110,6 +113,22 @@ namespace ZhNotch
         }
 
         static readonly Dictionary<Type, FieldInfo[]> fieldCache = new Dictionary<Type, FieldInfo[]>();
+
+        // ECU 转速的名字匹配必须容错：
+        //   · ArduPilot 的 NAMED_VALUE_FLOAT.name 是定长 char 数组，比较区分大小写；
+        //   · 现役 LHY_motor.lua 里写的是 gcs:send_named_float('ecu_rpm', rpm) —— 全小写；
+        //   · 早前版本还有 'ECU_RMP' 这个笔误写法。
+        // 所以统一转大写再比，并放行常见别名，避免换了脚本就读不到转速。
+        static bool IsRpmName(string n)
+        {
+            if (string.IsNullOrEmpty(n)) return false;
+            string u = n.Trim().TrimEnd('\0').ToUpperInvariant();
+            if (u.Length == 0) return false;
+            if (u == "RPM" || u == "N1" || u == "ENGINE_RPM" || u == "TURBINE_RPM") return true;
+            if (u == "ECU_RPM" || u == "ECU_RMP" || u == "ECU_N1") return true;
+            if (u.StartsWith("ECU_") && (u.Contains("RPM") || u.Contains("RMP"))) return true;
+            return false;
+        }
 
         static FieldInfo[] Fields(object d)
         {
@@ -724,9 +743,10 @@ namespace ZhNotch
             if (lblRpm != null && !lblRpm.IsDisposed)
             {
                 if (rpmAlive && ecuRpm > 1)
-                    lblRpm.Text = string.Format("ECU 转速 {0:0} rpm  →  基频 {1:0.0} Hz", ecuRpm, ecuRpm / 60f);
+                    lblRpm.Text = string.Format("ECU 转速 {0:0} rpm（{1}）  →  基频 {2:0.0} Hz",
+                        ecuRpm, rpmSrcName, ecuRpm / 60f);
                 else
-                    lblRpm.Text = "ECU 转速 —（无 ECU 遥测或未上报 ECU_RPM）";
+                    lblRpm.Text = "ECU 转速 —（未收到 NAMED_VALUE_FLOAT 转速，例 ecu_rpm）";
             }
 
             // 连上飞控后自动读一次（参数表下载需要时间，最多重试 10 次 × 2 秒）
@@ -748,12 +768,12 @@ namespace ZhNotch
         {
             if ((DateTime.Now - lastRpm).TotalSeconds > 3.0 || ecuRpm <= 1)
             {
-                Status("没有 ECU 转速：ECU 未上报 ECU_RPM 或已超时。");
+                Status("没有 ECU 转速：未收到 NAMED_VALUE_FLOAT 转速（ecu_rpm）或已超时 3 秒。");
                 return;
             }
             double f = ecuRpm / 60.0;
             SetFreq(f);
-            Status(string.Format("已按 ECU 转速 {0:0} rpm 填入基频 {1:0.0} Hz。", ecuRpm, f));
+            Status(string.Format("已按 ECU 转速 {0:0} rpm（{1}）填入基频 {2:0.0} Hz。", ecuRpm, rpmSrcName, f));
         }
 
         void CalcFromManual()
