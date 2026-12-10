@@ -183,7 +183,7 @@ RPM / EFI_STATUS 打开。
 1. 完全退出 Mission Planner（任务管理器确认无 `MissionPlanner.exe`）
 2. 右键 `一键部署zh-notch插件.bat` → **以管理员身份运行**；或手工把 `zh-notch.cs` 复制到
    `C:\Program Files (x86)\Mission Planner\plugins\`
-3. 核对打印的字节数（v1.3 = **67,286**）
+3. 核对打印的字节数（v1.3 = **67,360**）
 4. 启动 MP，飞行数据页工具栏应出现第五个勾选框「谐波滤波」
 
 插件只在 MP 启动时用 Roslyn 现场编译，热替换不生效；编译失败是静默的，

@@ -452,7 +452,7 @@ namespace ZhNotch
             {
                 themeBg = b;
                 themeFore = Color.FromArgb(232, 232, 232);
-                themeSub = Color.FromArgb(155, 155, 155);
+                themeSub = Color.FromArgb(186, 186, 186);   // 深色主题下副标题/说明要够亮，155 在纯黑底上偏暗
             }
             else
             {
