@@ -1,4 +1,4 @@
-// zh-notch.cs —— 谐波滤波器调试控件 v1.3
+// zh-notch.cs —— 谐波滤波器调试控件 v1.4
 //
 // 用途：ArduPilot 谐波陷波滤波器（INS_HNTCH_*）+ 静态陷波（INS_NOTCH_*）配置，
 //       以及 IMU 振动实时监视（MAVLink VIBRATION 241）。
@@ -35,10 +35,10 @@ namespace ZhNotch
     public class ZhNotchPlugin : MissionPlanner.Plugin.Plugin
     {
         public override string Name { get { return "ZhNotch"; } }
-        public override string Version { get { return "1.3"; } }
+        public override string Version { get { return "1.4"; } }
         public override string Author { get { return "local"; } }
 
-        const int PW = 500;
+        const int PW = 470;
         const uint MSG_VIBRATION = 241;
         const uint MSG_NAMED_VALUE_FLOAT = 251;
         const uint MSG_RPM = 226;
@@ -609,6 +609,12 @@ namespace ZhNotch
         NumericUpDown numLogMask, numLogOpt, numRawOpt;
         TabControl tabs;
         TabPage pgHntch, pgFft, pgNotch, pgLog;
+        Label lblSumH, lblSumF, lblSumN, lblSumL;
+        Button btnClose;
+        Panel grip;
+        bool resizing;
+        Point resizeStart;
+        Size resizeStartSize;
         CheckBox chkH1, chkH2, chkH3, chkH4;
         CheckBox chkOptMulti, chkOptLoop, chkOptDouble;
         CheckBox chkFft, chkNotchEnable;
@@ -660,7 +666,7 @@ namespace ZhNotch
 
             int y = 8;
             Label title = new Label();
-            title.Text = "谐波滤波调试 v1.3";
+            title.Text = "谐波滤波调试 v1.4";
             title.Font = new Font("微软雅黑", 10f, FontStyle.Bold);
             title.AutoSize = true;
             title.Location = new Point(10, y);
@@ -674,7 +680,7 @@ namespace ZhNotch
             p.Controls.Add(lblState);
             Reg(lblState, true);
 
-            Button btnClose = new Button();
+            btnClose = new Button();
             btnClose.Text = "关闭";
             btnClose.Name = "btnCloseNotch";
             btnClose.Location = new Point(PW - 62, 6);
@@ -688,16 +694,16 @@ namespace ZhNotch
             p.Controls.Add(btnClose);
             y += 26;
 
-            // 振动实时值 + 曲线：四页共用，放分页外面，切页时也能一直看
+            // 振动实时值 + 曲线：四页共用，切页时也能一直看。分页后曲线压缩到 72px 省高度
             lblVibe = MakeLabel(p, "振动 X —  Y —  Z —   削波 0/0/0", 10, y, false);
             y += 22;
 
             chart = new VibeChart();
             chart.Location = new Point(10, y);
-            chart.Size = new Size(PW - 44, 104);   // 右侧留出垂直滚动条宽度
+            chart.Size = new Size(PW - 44, 72);
             chart.BackColor = Color.FromArgb(250, 250, 250);
             p.Controls.Add(chart);
-            y += 110;
+            y += 78;
 
             // ---- 四个分页 ----
             tabs = new TabControl();
@@ -716,7 +722,7 @@ namespace ZhNotch
             BuildLogPage(pgLog);
             BuildFftRows();
 
-            // ---- 底部：四页共用的读取/写入与状态行 ----
+            // ---- 底部：四页共用的读取/写入、状态行、右下角缩放把手 ----
             int availH = 760;
             try
             {
@@ -724,20 +730,27 @@ namespace ZhNotch
                 if (mf != null && !mf.IsDisposed) availH = Math.Max(420, mf.ClientSize.Height - 40);
             }
             catch { }
-            int tabsH = availH - y - 84;
-            if (tabsH < 240) tabsH = 240;
-            if (tabsH > 700) tabsH = 700;
+            int tabsH = Math.Min(300, availH - y - 76);   // 默认紧凑：高 300，不再占满主窗口
+            if (tabsH < 220) tabsH = 220;
             tabs.Size = new Size(PW - 12, tabsH);
 
-            int fy = y + tabsH + 6;
+            int fy = y + tabsH + 4;
             btnRead = MakeButton(p, "读取参数", 10, fy, 100, 28, delegate { LoadParams(); });
             btnWrite = MakeButton(p, "写入修改", 118, fy, 100, 28, delegate { WriteParams(); });
             btnWrite.Enabled = false;
-            fy += 32;
 
-            lblStatus = MakeLabel(p, "连接飞控后点「读取参数」。", 10, fy, true);
+            lblStatus = MakeLabel(p, "连接飞控后点「读取参数」。", 10, fy + 32, true);
             lblStatus.MaximumSize = new Size(PW - 24, 0);
-            fy += 34;
+
+            grip = new Panel();
+            grip.Size = new Size(12, 12);
+            grip.BackColor = Color.FromArgb(140, 140, 140);
+            grip.Cursor = Cursors.SizeNWSE;
+            grip.Location = new Point(PW - 18, fy + 58);
+            grip.MouseDown += OnGripDown;
+            grip.MouseMove += OnGripMove;
+            grip.MouseUp += OnGripUp;
+            p.Controls.Add(grip);
 
             // 拖动把手
             title.MouseDown += OnMouseDown;
@@ -747,11 +760,59 @@ namespace ZhNotch
             lblVibe.MouseMove += OnMouseMove;
             lblVibe.MouseUp += OnMouseUp;
 
-            p.Size = new Size(PW, fy + 6);
+            p.Size = new Size(PW, fy + 72);
+            p.SizeChanged += delegate { RelayoutPanel(); };
 
             EnsureTimer();
             return p;
         }
+
+        // 右下角拖动改大小：外框变小后，分页/按钮/状态行/曲线跟着重排
+        const int HEAD_H = 134;
+        const int FOOT_H = 76;
+
+        void RelayoutPanel()
+        {
+            if (panel == null || panel.IsDisposed || tabs == null || tabs.IsDisposed) return;
+            int w = panel.ClientSize.Width;
+            int h = panel.ClientSize.Height;
+            int th = h - HEAD_H - FOOT_H;
+            if (th < 120) th = 120;
+            tabs.Size = new Size(w - 12, th);
+            int fy = HEAD_H + th + 4;
+            if (btnRead != null && !btnRead.IsDisposed) btnRead.Location = new Point(10, fy);
+            if (btnWrite != null && !btnWrite.IsDisposed) btnWrite.Location = new Point(118, fy);
+            if (lblStatus != null && !lblStatus.IsDisposed)
+            {
+                lblStatus.Location = new Point(10, fy + 32);
+                lblStatus.MaximumSize = new Size(w - 24, 0);
+            }
+            if (grip != null && !grip.IsDisposed) grip.Location = new Point(w - 18, h - 14);
+            if (lblState != null && !lblState.IsDisposed) lblState.Location = new Point(w - 165, 10);
+            if (btnClose != null && !btnClose.IsDisposed) btnClose.Location = new Point(w - 62, 6);
+            if (chart != null && !chart.IsDisposed) chart.Size = new Size(w - 44, 72);
+        }
+
+        void OnGripDown(object sender, MouseEventArgs e)
+        {
+            resizing = true;
+            resizeStart = Control.MousePosition;
+            if (panel != null && !panel.IsDisposed) resizeStartSize = panel.Size;
+        }
+
+        void OnGripMove(object sender, MouseEventArgs e)
+        {
+            if (!resizing || panel == null || panel.IsDisposed) return;
+            Point cur = Control.MousePosition;
+            int w = resizeStartSize.Width + cur.X - resizeStart.X;
+            int h = resizeStartSize.Height + cur.Y - resizeStart.Y;
+            if (w < 400) w = 400;
+            if (h < 380) h = 380;
+            panel.Size = new Size(w, h);
+        }
+
+        void OnGripUp(object sender, MouseEventArgs e) { resizing = false; }
+
 
         TabPage MakePage(string text)
         {
@@ -781,7 +842,9 @@ namespace ZhNotch
         // ───── 第 1 页：谐波滤波设置 ─────
         void BuildHntchPage(Panel pg)
         {
-            int y = 8;
+            lblSumH = MakeLabel(pg, "—", 10, 6, false);
+            lblSumH.MaximumSize = new Size(PW - 40, 0);
+            int y = 40;
             MakeSection(pg, "基频助手（f = 转速 ÷ 60）", y);
             y += 24;
 
@@ -874,7 +937,9 @@ namespace ZhNotch
         // ───── 第 2 页：FFT 设置 ─────
         void BuildFftPage(Panel pg)
         {
-            int y = 8;
+            lblSumF = MakeLabel(pg, "—", 10, 6, false);
+            lblSumF.MaximumSize = new Size(PW - 40, 0);
+            int y = 40;
             MakeSection(pg, "飞行中 FFT（FFT_*）", y);
             y += 24;
 
@@ -909,7 +974,9 @@ namespace ZhNotch
         // ───── 第 3 页：静态滤波设置 ─────
         void BuildNotchPage(Panel pg)
         {
-            int y = 8;
+            lblSumN = MakeLabel(pg, "—", 10, 6, false);
+            lblSumN.MaximumSize = new Size(PW - 40, 0);
+            int y = 40;
             MakeSection(pg, "静态陷波 INS_NOTCH_*", y);
             y += 24;
 
@@ -932,7 +999,9 @@ namespace ZhNotch
         // ───── 第 4 页：日志分析参数 ─────
         void BuildLogPage(Panel pg)
         {
-            int y = 8;
+            lblSumL = MakeLabel(pg, "—", 10, 6, false);
+            lblSumL.MaximumSize = new Size(PW - 40, 0);
+            int y = 40;
             MakeSection(pg, "IMU 频谱日志采样", y);
             y += 24;
 
@@ -1014,6 +1083,12 @@ namespace ZhNotch
                     ? string.Format("振动 X {0:0.0}  Y {1:0.0}  Z {2:0.0}   削波 {3}/{4}/{5}",
                         vX, vY, vZ, clip0, clip1, clip2)
                     : "振动 X —  Y —  Z —   削波 —";
+                // 削波 > 0 说明加速度计已打满，是机械安装问题，滤波器救不了 → 直接标红
+                if (vibeAlive && clip0 + clip1 + clip2 > 0)
+                    overrides[lblVibe] = Color.FromArgb(235, 105, 60);
+                else
+                    overrides.Remove(lblVibe);
+                ApplyColor(lblVibe);
             }
 
             if (lblRpm != null && !lblRpm.IsDisposed)
@@ -1040,6 +1115,56 @@ namespace ZhNotch
                         : "转速 —（当前来源没有数据，看下行哪一项是「—」）")
                     + "\r\n" + diag;
             }
+
+            // ───── 每页顶部一行摘要：外框缩小后，靠这行把本页关键值一眼看全 ─────
+            int nMotor = 4;
+            if ((now - lastEsc).TotalSeconds < ALIVE_SEC && escRpmN > 0) nMotor = escRpmN;
+            int harmCnt = (chkH1 != null && chkH1.Checked ? 1 : 0) + (chkH2 != null && chkH2.Checked ? 1 : 0)
+                        + (chkH3 != null && chkH3.Checked ? 1 : 0) + (chkH4 != null && chkH4.Checked ? 1 : 0);
+            if (harmCnt == 0) harmCnt = 1;
+            int optsVal = (chkOptDouble != null && chkOptDouble.Checked ? 1 : 0)
+                        | (chkOptMulti != null && chkOptMulti.Checked ? 2 : 0)
+                        | (chkOptLoop != null && chkOptLoop.Checked ? 4 : 0);
+            int perSet = ((optsVal & 2) != 0 && cmbMode != null && cmbMode.SelectedIndex == 3) ? nMotor : 1;
+            int missCnt = 0;
+            if (conn) foreach (string nm in PARAM_NAMES) if (!HasParam(nm)) missCnt++;
+
+            if (lblSumH != null && !lblSumH.IsDisposed)
+                lblSumH.Text = string.Format(
+                    "MODE {0} · FREQ {1:0}Hz · BW {2:0}Hz · ATT {3:0}dB · 谐波 {4} 阶 · OPTS {5}    ≈{6} 个滤波器\n参数 {7}/{8} 项（缺 {9}）",
+                    cmbMode == null ? 0 : cmbMode.SelectedIndex,
+                    numFreq == null ? 0 : (double)numFreq.Value,
+                    numBw == null ? 0 : (double)numBw.Value,
+                    numAtt == null ? 0 : (double)numAtt.Value,
+                    harmCnt, optsVal, perSet * harmCnt,
+                    snap.Count, PARAM_NAMES.Length, missCnt);
+
+            int fftNeedReboot = 0;
+            foreach (string[] sp in FFT_SPEC) if (HasParam(sp[0])) fftNeedReboot++;
+            if (lblSumF != null && !lblSumF.IsDisposed)
+                lblSumF.Text = string.Format(
+                    "FFT_ENABLE {0} · 已发现 {1} 项 FFT_* · 其中 7 项改完需重启\n{2}",
+                    chkFft != null && chkFft.Checked ? 1 : 0, fftNeedReboot,
+                    fftNeedReboot == 0 ? "参数未出现：先写 ENABLE=1 并重启飞控，再点「重扫 FFT 参数」。" : "改完 ENABLE 后必须重启才会出现这些参数。");
+
+            if (lblSumN != null && !lblSumN.IsDisposed)
+                lblSumN.Text = string.Format(
+                    "INS_NOTCH_ENABLE {0} · {1:0}Hz / {2:0}Hz / {3:0}dB\n固定频率，只压结构共振，不跟转速走",
+                    chkNotchEnable != null && chkNotchEnable.Checked ? 1 : 0,
+                    numNotchFreq == null ? 0 : (double)numNotchFreq.Value,
+                    numNotchBw == null ? 0 : (double)numNotchBw.Value,
+                    numNotchAtt == null ? 0 : (double)numNotchAtt.Value);
+
+            bool logReady = numLogMask != null && (double)numLogMask.Value > 0 &&
+                (numLogOpt != null && ((int)numLogOpt.Value & 4) != 0 ||
+                 numRawOpt != null && ((int)numRawOpt.Value & 8) != 0);
+            if (lblSumL != null && !lblSumL.IsDisposed)
+                lblSumL.Text = string.Format(
+                    "BAT_MASK {0:0} · BAT_OPT {1:0} · RAW_OPT {2:0}  →  {3}\n旧固件用 BAT_*，4.5+ 用 RAW_LOG_OPT；落地日志用 FilterReview 看频谱",
+                    numLogMask == null ? 0 : (double)numLogMask.Value,
+                    numLogOpt == null ? 0 : (double)numLogOpt.Value,
+                    numRawOpt == null ? 0 : (double)numRawOpt.Value,
+                    logReady ? "采样已配置" : "尚未配置");
 
             // 连上飞控后自动读一次（参数表下载需要时间，最多重试 10 次 × 2 秒）
             if (!loadedOnce && conn && autoTries < 10 &&
