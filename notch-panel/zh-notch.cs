@@ -1,4 +1,4 @@
-// zh-notch.cs —— 谐波滤波器调试控件 v1.4
+// zh-notch.cs —— 谐波滤波器调试控件 v1.5
 //
 // 用途：ArduPilot 谐波陷波滤波器（INS_HNTCH_*）+ 静态陷波（INS_NOTCH_*）配置，
 //       以及 IMU 振动实时监视（MAVLink VIBRATION 241）。
@@ -35,7 +35,7 @@ namespace ZhNotch
     public class ZhNotchPlugin : MissionPlanner.Plugin.Plugin
     {
         public override string Name { get { return "ZhNotch"; } }
-        public override string Version { get { return "1.4"; } }
+        public override string Version { get { return "1.5"; } }
         public override string Author { get { return "local"; } }
 
         const int PW = 470;
@@ -493,6 +493,12 @@ namespace ZhNotch
             }
             if (chart != null && !chart.IsDisposed)
                 chart.SetDark(themeBg.GetBrightness() < 0.5f);
+            bool dk = themeBg.GetBrightness() < 0.5f;
+            Panel[] cards = new Panel[] { sumCardH, sumCardF, sumCardN, sumCardL };
+            foreach (Panel c in cards)
+                if (c != null && !c.IsDisposed)
+                    c.BackColor = dk ? Color.FromArgb(44, 50, 58) : Color.FromArgb(231, 240, 249);
+            if (tabs != null && !tabs.IsDisposed) tabs.BackColor = themeBg;
             List<Control> dead = null;
             foreach (KeyValuePair<Control, bool> kv in foreMap)
             {
@@ -522,6 +528,38 @@ namespace ZhNotch
             l.Location = new Point(x, y);
             p.Controls.Add(l);
             Reg(l, sub);
+            return l;
+        }
+
+        // 表单标签统一 8.5pt：9pt 下「频率比 FM_RAT」「谐波 HMNCS」「4.5+ 原始日志」
+        // 会顶到后面的输入框/复选框上，缩小字号并留足间距
+        Label MakeFieldLabel(Panel p, string text, int x, int y)
+        {
+            Label l = new Label();
+            l.Text = text;
+            l.AutoSize = true;
+            l.Font = new Font("微软雅黑", 8.5f);
+            l.Location = new Point(x, y);
+            p.Controls.Add(l);
+            Reg(l, false);
+            return l;
+        }
+
+        // 每页顶部的摘要卡片：略亮底色 + 高亮前景，和表单区拉开层次
+        Label MakeSummaryCard(Panel pg, out Panel card)
+        {
+            card = new Panel();
+            card.Location = new Point(6, 4);
+            card.Size = new Size(PW - 44, 38);
+            pg.Controls.Add(card);
+
+            Label l = new Label();
+            l.AutoSize = false;
+            l.Size = new Size(card.Width - 12, 34);
+            l.Location = new Point(6, 2);
+            l.Font = new Font("微软雅黑", 8f);
+            card.Controls.Add(l);
+            Reg(l, false);
             return l;
         }
 
@@ -610,6 +648,7 @@ namespace ZhNotch
         TabControl tabs;
         TabPage pgHntch, pgFft, pgNotch, pgLog;
         Label lblSumH, lblSumF, lblSumN, lblSumL;
+        Panel sumCardH, sumCardF, sumCardN, sumCardL;
         Button btnClose;
         Panel grip;
         bool resizing;
@@ -666,7 +705,7 @@ namespace ZhNotch
 
             int y = 8;
             Label title = new Label();
-            title.Text = "谐波滤波调试 v1.4";
+            title.Text = "谐波滤波调试 v1.5";
             title.Font = new Font("微软雅黑", 10f, FontStyle.Bold);
             title.AutoSize = true;
             title.Location = new Point(10, y);
@@ -709,6 +748,9 @@ namespace ZhNotch
             tabs = new TabControl();
             tabs.Font = new Font("微软雅黑", 9f);
             tabs.Location = new Point(6, y);
+            tabs.DrawMode = TabDrawMode.OwnerDrawFixed;   // 系统默认浅色页签在深色面板上很突兀
+            tabs.DrawItem += DrawTabItem;
+            tabs.BackColor = themeBg;
             p.Controls.Add(tabs);
 
             pgHntch = MakePage("谐波滤波设置");
@@ -814,6 +856,27 @@ namespace ZhNotch
         void OnGripUp(object sender, MouseEventArgs e) { resizing = false; }
 
 
+        void DrawTabItem(object sender, DrawItemEventArgs e)
+        {
+            try
+            {
+                if (e.Index < 0 || e.Index >= tabs.TabPages.Count) return;
+                bool sel = (e.Index == tabs.SelectedIndex);
+                bool dark = themeBg.GetBrightness() < 0.5f;
+                Color bg = sel ? themeBg : (dark ? Color.FromArgb(34, 34, 38) : Color.FromArgb(230, 230, 230));
+                using (SolidBrush br = new SolidBrush(bg)) e.Graphics.FillRectangle(br, e.Bounds);
+                if (sel)
+                {
+                    using (SolidBrush br = new SolidBrush(Color.FromArgb(0, 152, 212)))
+                        e.Graphics.FillRectangle(br, e.Bounds.Left, e.Bounds.Bottom - 3, e.Bounds.Width, 3);
+                }
+                TextRenderer.DrawText(e.Graphics, tabs.TabPages[e.Index].Text, tabs.Font, e.Bounds,
+                    sel ? themeFore : themeSub,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            }
+            catch { }
+        }
+
         TabPage MakePage(string text)
         {
             TabPage tp = new TabPage(text);
@@ -842,72 +905,71 @@ namespace ZhNotch
         // ───── 第 1 页：谐波滤波设置 ─────
         void BuildHntchPage(Panel pg)
         {
-            lblSumH = MakeLabel(pg, "—", 10, 6, false);
-            lblSumH.MaximumSize = new Size(PW - 40, 0);
-            int y = 40;
+            lblSumH = MakeSummaryCard(pg, out sumCardH);
+            int y = 48;
             MakeSection(pg, "基频助手（f = 转速 ÷ 60）", y);
             y += 24;
 
-            MakeLabel(pg, "来源", 10, y + 4, true);
+            MakeFieldLabel(pg, "来源", 10, y + 4);
             cmbSrc = MakeCombo(pg, 46, y, 150, SRC_ITEMS, 0);
             cmbSrc.Name = "cmbSrc";
             Button btnUseRpm = MakeButton(pg, "取当前转速", 204, y - 1, 104, 24, delegate { UseRpm(cmbSrc.SelectedIndex); });
             btnUseRpm.Name = "btnUseRpm";
             y += 28;
 
-            MakeLabel(pg, "手动转速", 10, y + 4, true);
+            MakeFieldLabel(pg, "手动转速", 10, y + 4);
             numManualRpm = MakeNum(pg, 74, y, 90, 0, 200000, 0, 0);
             MakeButton(pg, "算基频", 170, y - 1, 66, 24, delegate { CalcFromManual(); });
             y += 28;
 
-            lblRpm = MakeLabel(pg, "转速 —", 10, y, true);
+            lblRpm = MakeLabel(pg, "转速 —", 10, y, false);
             lblRpm.MaximumSize = new Size(PW - 60, 0);
             y += 54;   // 摘要 + 诊断行，最多折三行
 
-            lblHarm = MakeLabel(pg, "1阶 —  2阶 —  3阶 —  4阶 —", 10, y, true);
+            lblHarm = MakeLabel(pg, "1阶 —  2阶 —  3阶 —  4阶 —", 10, y, false);
             y += 26;
 
             // ---- 谐波陷波 ----
             MakeSection(pg, "谐波陷波 INS_HNTCH_*", y);
             y += 24;
 
-            MakeLabel(pg, "启用", 10, y + 4, true);
+            MakeFieldLabel(pg, "启用", 10, y + 4);
             cmbEnable = MakeCombo(pg, 46, y, 90, new string[] { "0 关闭", "1 启用" }, 0);
-            MakeLabel(pg, "跟踪模式", 150, y + 4, true);
+            MakeFieldLabel(pg, "跟踪模式", 150, y + 4);
             cmbMode = MakeCombo(pg, 216, y, 176, new string[] {
                 "0 固定频率", "1 油门", "2 转速传感器1", "3 ESC 遥测（推荐）",
                 "4 飞行中 FFT", "5 转速传感器2" }, 0);
             y += 28;
 
-            MakeLabel(pg, "基频 FREQ", 10, y + 4, true);
+            MakeFieldLabel(pg, "基频 FREQ", 10, y + 4);
             numFreq = MakeNum(pg, 78, y, 70, 10, 2000, 80, 0);
-            MakeLabel(pg, "Hz", 152, y + 4, true);
-            MakeLabel(pg, "带宽 BW", 200, y + 4, true);
+            MakeFieldLabel(pg, "Hz", 152, y + 4);
+            MakeFieldLabel(pg, "带宽 BW", 200, y + 4);
             numBw = MakeNum(pg, 262, y, 70, 1, 500, 20, 0);
-            MakeLabel(pg, "Hz", 336, y + 4, true);
+            MakeFieldLabel(pg, "Hz", 336, y + 4);
             y += 28;
 
-            MakeLabel(pg, "衰减 ATT", 10, y + 4, true);
+            MakeFieldLabel(pg, "衰减 ATT", 10, y + 4);
             numAtt = MakeNum(pg, 78, y, 70, 5, 80, 40, 0);
-            MakeLabel(pg, "dB", 152, y + 4, true);
-            MakeLabel(pg, "参考 REF", 200, y + 4, true);
+            MakeFieldLabel(pg, "dB", 152, y + 4);
+            MakeFieldLabel(pg, "参考 REF", 200, y + 4);
             numRef = MakeNum(pg, 262, y, 70, 0, 1, 1, 2);
             y += 28;
 
-            MakeLabel(pg, "频率比 FM_RAT", 10, y + 4, true);
-            numFmRat = MakeNum(pg, 100, y, 60, 0.1m, 2, 1, 2);
-            MakeLabel(pg, "谐波 HMNCS", 180, y + 4, true);
-            chkH1 = MakeCheck(pg, "1阶", 250, y, true);
-            chkH2 = MakeCheck(pg, "2阶", 296, y, false);
+            MakeFieldLabel(pg, "频率比 FM_RAT", 10, y + 4);
+            numFmRat = MakeNum(pg, 108, y, 60, 0.1m, 2, 1, 2);
+            MakeFieldLabel(pg, "谐波 HMNCS", 180, y + 4);
+            chkH1 = MakeCheck(pg, "1阶", 258, y, true);
+            chkH2 = MakeCheck(pg, "2阶", 300, y, false);
             chkH3 = MakeCheck(pg, "3阶", 342, y, false);
-            chkH4 = MakeCheck(pg, "4阶", 388, y, false);
+            chkH4 = MakeCheck(pg, "4阶", 386, y, false);
             chkH1.CheckedChanged += delegate { hmncsTouched = true; };
             chkH2.CheckedChanged += delegate { hmncsTouched = true; };
             chkH3.CheckedChanged += delegate { hmncsTouched = true; };
             chkH4.CheckedChanged += delegate { hmncsTouched = true; };
             y += 28;
 
-            MakeLabel(pg, "选项 OPTS", 10, y + 4, true);
+            MakeFieldLabel(pg, "选项 OPTS", 10, y + 4);
             chkOptMulti = MakeCheck(pg, "多源", 78, y, false);
             chkOptLoop = MakeCheck(pg, "循环率", 134, y, false);
             chkOptDouble = MakeCheck(pg, "双陷波", 196, y, false);
@@ -920,26 +982,25 @@ namespace ZhNotch
             MakeSection(pg, "低通 INS_GYRO_FILTER / INS_ACCEL_FILTER", y);
             y += 24;
 
-            MakeLabel(pg, "陀螺低通", 10, y + 4, true);
+            MakeFieldLabel(pg, "陀螺低通", 10, y + 4);
             numGyro = MakeNum(pg, 74, y, 60, 5, 200, 20, 0);
-            MakeLabel(pg, "Hz", 138, y + 4, true);
-            MakeLabel(pg, "加速度低通", 176, y + 4, true);
+            MakeFieldLabel(pg, "Hz", 138, y + 4);
+            MakeFieldLabel(pg, "加速度低通", 176, y + 4);
             numAccel = MakeNum(pg, 250, y, 60, 5, 200, 20, 0);
-            MakeLabel(pg, "Hz", 314, y + 4, true);
+            MakeFieldLabel(pg, "Hz", 314, y + 4);
             y += 30;
 
             Label note = MakeNote(pg,
                 "陷波只压窄带峰值，宽带噪声靠低通。基频高于低通截止频率时，先把低通提上来再设陷波。",
-                y, PW - 34);
+                y, PW - 48);
             y += Math.Max(34, note.Height) + 8;
         }
 
         // ───── 第 2 页：FFT 设置 ─────
         void BuildFftPage(Panel pg)
         {
-            lblSumF = MakeLabel(pg, "—", 10, 6, false);
-            lblSumF.MaximumSize = new Size(PW - 40, 0);
-            int y = 40;
+            lblSumF = MakeSummaryCard(pg, out sumCardF);
+            int y = 48;
             MakeSection(pg, "飞行中 FFT（FFT_*）", y);
             y += 24;
 
@@ -952,14 +1013,14 @@ namespace ZhNotch
             btnFftScan.Name = "btnFftScan";
             y += 24;
 
-            lblFftHint = MakeLabel(pg, "FFT_* 是「启用后才存在」的参数：FFT_ENABLE=1 并重启飞控，才会被下载到。", 10, y, true);
+            lblFftHint = MakeLabel(pg, "FFT_* 是「启用后才存在」的参数：FFT_ENABLE=1 并重启飞控，才会被下载到。", 10, y, false);
             lblFftHint.MaximumSize = new Size(PW - 32, 0);
             y += 36;
 
             // 参数行按飞控实际下载到的 FFT_* 动态生成，容器高度跟着内容走（本页可滚动）
             fftHost = new Panel();
             fftHost.Location = new Point(10, y);
-            fftHost.Size = new Size(PW - 40, 96);
+            fftHost.Size = new Size(PW - 50, 96);
             fftHost.BorderStyle = BorderStyle.FixedSingle;
             fftHost.BackColor = Color.White;   // 固定白底 + 黑字，深浅主题都清楚
             pg.Controls.Add(fftHost);
@@ -968,24 +1029,23 @@ namespace ZhNotch
             MakeNote(pg,
                 "用法一：INS_HNTCH_MODE=4 直接用 FFT 峰值驱动陷波（F7/H7 才算得动）。\n"
                 + "用法二：用 FFT 在飞行中核对 ESC/转速传感器给的基频对不对上电机噪声（FFT_OPTIONS 位 1=滤波后 FFT，2=核对电机噪声）。",
-                y, PW - 34);
+                y, PW - 48);
         }
 
         // ───── 第 3 页：静态滤波设置 ─────
         void BuildNotchPage(Panel pg)
         {
-            lblSumN = MakeLabel(pg, "—", 10, 6, false);
-            lblSumN.MaximumSize = new Size(PW - 40, 0);
-            int y = 40;
+            lblSumN = MakeSummaryCard(pg, out sumCardN);
+            int y = 48;
             MakeSection(pg, "静态陷波 INS_NOTCH_*", y);
             y += 24;
 
             chkNotchEnable = MakeCheck(pg, "启用", 10, y, false);
-            MakeLabel(pg, "频率", 76, y + 4, true);
+            MakeFieldLabel(pg, "频率", 76, y + 4);
             numNotchFreq = MakeNum(pg, 108, y, 64, 10, 2000, 80, 0);
-            MakeLabel(pg, "带宽", 182, y + 4, true);
+            MakeFieldLabel(pg, "带宽", 182, y + 4);
             numNotchBw = MakeNum(pg, 214, y, 60, 1, 500, 20, 0);
-            MakeLabel(pg, "衰减", 282, y + 4, true);
+            MakeFieldLabel(pg, "衰减", 282, y + 4);
             numNotchAtt = MakeNum(pg, 314, y, 60, 5, 80, 40, 0);
             y += 32;
 
@@ -993,38 +1053,37 @@ namespace ZhNotch
                 "静态陷波频率固定，不跟转速走 —— 只用来压「结构共振」（机架、起落架、负载的固定频率），"
                 + "不解决电机基频。电机噪声请用第 1 页的谐波陷波。\n\n"
                 + "频率从日志频谱（FilterReview）里读：找一条不随油门移动的尖峰。带宽取 ±5~10 Hz，"
-                + "衰减 20~40 dB 足够，别和动态陷波叠在同一频率上。", y, PW - 34);
+                + "衰减 20~40 dB 足够，别和动态陷波叠在同一频率上。", y, PW - 48);
         }
 
         // ───── 第 4 页：日志分析参数 ─────
         void BuildLogPage(Panel pg)
         {
-            lblSumL = MakeLabel(pg, "—", 10, 6, false);
-            lblSumL.MaximumSize = new Size(PW - 40, 0);
-            int y = 40;
+            lblSumL = MakeSummaryCard(pg, out sumCardL);
+            int y = 48;
             MakeSection(pg, "IMU 频谱日志采样", y);
             y += 24;
 
-            MakeLabel(pg, "采样 IMU", 10, y + 4, true);
-            numLogMask = MakeNum(pg, 84, y, 56, 0, 7, 1, 0);
-            MakeLabel(pg, "INS_LOG_BAT_MASK", 148, y + 4, true);
+            MakeFieldLabel(pg, "采样 IMU", 10, y + 4);
+            numLogMask = MakeNum(pg, 96, y, 44, 0, 7, 1, 0);
+            MakeFieldLabel(pg, "INS_LOG_BAT_MASK", 148, y + 4);
             y += 24;
-            Label h1 = MakeNote(pg, "位 0=IMU1 / 1=IMU2 / 2=IMU3，一般填 1；改完需重启。", y, PW - 34);
+            Label h1 = MakeNote(pg, "位 0=IMU1 / 1=IMU2 / 2=IMU3，一般填 1；改完需重启。", y, PW - 48);
             y += Math.Max(20, h1.Height) + 6;
 
-            MakeLabel(pg, "采样选项", 10, y + 4, true);
-            numLogOpt = MakeNum(pg, 84, y, 56, 0, 7, 4, 0);
-            MakeLabel(pg, "INS_LOG_BAT_OPT", 148, y + 4, true);
+            MakeFieldLabel(pg, "采样选项", 10, y + 4);
+            numLogOpt = MakeNum(pg, 96, y, 44, 0, 7, 4, 0);
+            MakeFieldLabel(pg, "INS_LOG_BAT_OPT", 148, y + 4);
             y += 24;
-            Label h2 = MakeNote(pg, "位 1=传感器全速采样 / 2=滤波后 / 4=滤波前后都采。看频谱一般填 4。", y, PW - 34);
+            Label h2 = MakeNote(pg, "位 1=传感器全速采样 / 2=滤波后 / 4=滤波前后都采。看频谱一般填 4。", y, PW - 48);
             y += Math.Max(20, h2.Height) + 6;
 
-            MakeLabel(pg, "4.5+ 原始日志", 10, y + 4, true);
-            numRawOpt = MakeNum(pg, 84, y, 56, 0, 15, 0, 0);
-            MakeLabel(pg, "INS_RAW_LOG_OPT", 148, y + 4, true);
+            MakeFieldLabel(pg, "4.5+ 原始日志", 10, y + 4);
+            numRawOpt = MakeNum(pg, 96, y, 44, 0, 15, 0, 0);
+            MakeFieldLabel(pg, "INS_RAW_LOG_OPT", 148, y + 4);
             y += 24;
             Label h3 = MakeNote(pg, "位 1=仅主陀螺 / 2=全部陀螺 / 4=滤波后 / 8=滤波前后。4.5+ 推荐 10（全部陀螺 + 前后都采）。",
-                y, PW - 34);
+                y, PW - 48);
             y += Math.Max(20, h3.Height) + 10;
 
             MakeSection(pg, "取数流程", y);
@@ -1036,10 +1095,10 @@ namespace ZhNotch
                 + "3. 飞一段有代表性的动作，落地 disarm 后取日志\n"
                 + "4. 用 ArduPilot FilterReview（或 MP 的「日志分析」页）看 IMU 频谱\n"
                 + "5. 把基频/带宽/衰减填回第 1 页，再飞一段复测，-40dB 以下就够",
-                y, PW - 34);
+                y, PW - 48);
             y += Math.Max(96, steps.Height) + 8;
 
-            Label hint = MakeNote(pg, HINT_TEXT, y, PW - 34);
+            Label hint = MakeNote(pg, HINT_TEXT, y, PW - 48);
             y += Math.Max(34, hint.Height) + 8;
         }
 
@@ -1129,21 +1188,23 @@ namespace ZhNotch
             int missCnt = 0;
             if (conn) foreach (string nm in PARAM_NAMES) if (!HasParam(nm)) missCnt++;
 
+            string paramInfo = conn
+                ? string.Format("参数 {0}/{1} 项（缺 {2}）", snap.Count, PARAM_NAMES.Length, missCnt)
+                : "未连接 · 参数表未下载";
             if (lblSumH != null && !lblSumH.IsDisposed)
                 lblSumH.Text = string.Format(
-                    "MODE {0} · FREQ {1:0}Hz · BW {2:0}Hz · ATT {3:0}dB · 谐波 {4} 阶 · OPTS {5}    ≈{6} 个滤波器\n参数 {7}/{8} 项（缺 {9}）",
+                    "MODE {0} · {1:0}/{2:0}Hz · {3:0}dB · {4}阶 · OPTS {5} · ≈{6} 个滤波器\n{7}",
                     cmbMode == null ? 0 : cmbMode.SelectedIndex,
                     numFreq == null ? 0 : (double)numFreq.Value,
                     numBw == null ? 0 : (double)numBw.Value,
                     numAtt == null ? 0 : (double)numAtt.Value,
-                    harmCnt, optsVal, perSet * harmCnt,
-                    snap.Count, PARAM_NAMES.Length, missCnt);
+                    harmCnt, optsVal, perSet * harmCnt, paramInfo);
 
             int fftNeedReboot = 0;
             foreach (string[] sp in FFT_SPEC) if (HasParam(sp[0])) fftNeedReboot++;
             if (lblSumF != null && !lblSumF.IsDisposed)
                 lblSumF.Text = string.Format(
-                    "FFT_ENABLE {0} · 已发现 {1} 项 FFT_* · 其中 7 项改完需重启\n{2}",
+                    "FFT_ENABLE {0} · FFT_* {1} 项 · 7 项需重启\n{2}",
                     chkFft != null && chkFft.Checked ? 1 : 0, fftNeedReboot,
                     fftNeedReboot == 0 ? "参数未出现：先写 ENABLE=1 并重启飞控，再点「重扫 FFT 参数」。" : "改完 ENABLE 后必须重启才会出现这些参数。");
 
@@ -1685,8 +1746,8 @@ namespace ZhNotch
             int w = Width - 1, h = Height - 1;
             if (w < 20 || h < 20) return;
 
-            Color grid = dark ? Color.FromArgb(70, 70, 70) : Color.FromArgb(228, 228, 228);
-            Color txt = dark ? Color.FromArgb(170, 170, 170) : Color.FromArgb(120, 120, 120);
+            Color grid = dark ? Color.FromArgb(96, 100, 108) : Color.FromArgb(224, 224, 224);
+            Color txt = dark ? Color.FromArgb(212, 212, 212) : Color.FromArgb(110, 110, 110);
             using (Pen pg = new Pen(grid))
             {
                 for (int i = 1; i < 4; i++)
@@ -1711,10 +1772,13 @@ namespace ZhNotch
 
             using (Font f = new Font("微软雅黑", 7.5f))
             using (Brush b = new SolidBrush(txt))
+            using (Brush bx2 = new SolidBrush(dark ? Color.FromArgb(238, 100, 100) : Color.FromArgb(210, 60, 60)))
+            using (Brush by2 = new SolidBrush(dark ? Color.FromArgb(90, 205, 120) : Color.FromArgb(40, 150, 70)))
+            using (Brush bz2 = new SolidBrush(dark ? Color.FromArgb(100, 160, 245) : Color.FromArgb(50, 110, 210)))
             {
-                g.DrawString("X", f, b, 4, 3);
-                g.DrawString("Y", f, b, 18, 3);
-                g.DrawString("Z", f, b, 32, 3);
+                g.DrawString("X", f, bx2, 4, 3);
+                g.DrawString("Y", f, by2, 18, 3);
+                g.DrawString("Z", f, bz2, 32, 3);
                 g.DrawString(max.ToString("0"), f, b, 4, h - 14);
                 g.DrawString("60s", f, b, w - 26, h - 14);
             }
