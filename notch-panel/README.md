@@ -195,8 +195,7 @@ RPM / EFI_STATUS 打开。
 ## 部署
 
 1. 完全退出 Mission Planner（任务管理器确认无 `MissionPlanner.exe`）
-2. 右键 `一键部署zh-notch插件.bat` → **以管理员身份运行**；或手工把 `zh-notch.cs` 复制到
-   `C:\Program Files (x86)\Mission Planner\plugins\`
+2. 直接点开 `一键部署zh-notch插件.bat`（脚本会自动提权）→ UAC 点「是」；脚本只拷 `zh-notch.cs` 一个文件
 3. 核对打印的字节数（v1.5 = **77,440**）
 4. 启动 MP，飞行数据页工具栏应出现第五个勾选框「谐波滤波」
 
