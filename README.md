@@ -17,7 +17,7 @@
 | `feature/net-panel` | **飞控网口调试控件**：NET_P1~P4 四个网口读写、高亮、通讯指示、抓包监听 | `net-panel/` | v1.2 |
 | `feature/serial-monitor` | **遥测通信监听**：监听 MP 当前连接的收发报文、字段/十六进制详情、消息类型单选+多选、STATUSTEXT 打印着色、过滤/保存/导出、发送页（22 条 MAV_CMD，每条命令自带专属参数控件 + 写参数） | `serial-monitor/` | v1.4 |
 | `feature/can-esc` | **CAN 电调遥测**：好盈 / T-Motor CAN(DroneCAN) 电调只读显示（最多 8 路同屏，面板尺寸自适应，转速/电压/电流/温度/累计电量） | `can-esc/` | v1.1 |
-| `feature/notch-panel` | **谐波滤波调试**：振动监视（VIBRATION 241）+ 基频助手 + INS_HNTCH_*/INS_NOTCH_*/低通/FFT 参数读写 | `notch-panel/` | v1.0 |
+| `feature/notch-panel` | **谐波滤波调试**：振动监视（VIBRATION 241）+ 多源基频助手（ESC/RPM1/RPM2/EFI）+ INS_HNTCH_*/INS_NOTCH_*/低通/FFT 参数读写 | `notch-panel/` | v1.1 |
 
 工作方式：
 
@@ -89,7 +89,7 @@ can-esc/                     【feature/can-esc】CAN 电调遥测（只读）
   README.md                   数据源说明、排查清单与下一轮计划
 
 notch-panel/                 【feature/notch-panel】谐波滤波器调试
-  zh-notch.cs                 振动监视 + INS_HNTCH_* 参数读写（v1.0）
+  zh-notch.cs                 振动监视 + 多源基频助手 + INS_HNTCH_* 参数读写（v1.1）
   一键部署zh-notch插件.bat     本机部署（拷贝+校验+可选自动重启 MP）
   README.md                   参数速查、涡喷机型注意事项、调参流程
 

@@ -1,10 +1,16 @@
-// zh-notch.cs —— 谐波滤波器调试控件 v1.0
+// zh-notch.cs —— 谐波滤波器调试控件 v1.1
 //
 // 用途：ArduPilot 谐波陷波滤波器（INS_HNTCH_*）+ 静态陷波（INS_NOTCH_*）配置，
 //       以及 IMU 振动实时监视（MAVLink VIBRATION 241）。
-//       配套「CAN 电调」面板：ESC 遥测模式下基频跟随电调转速；也可读我们自己桥接脚本
-//       （ecu-panel/swiwin_ecu_bridge.lua）上报的 ECU_RPM 算基频（f = RPM / 60）。
-//       转速名按大写比对，另兼容 ecu_rpm / ECU_RMP 等写法。
+//
+// 主战场是**多旋翼 / 复合翼（QuadPlane）**：振动几乎全部来自电机转动频率及其谐波，
+// 所以「基频来源」按 ArduPilot 的 INS_HNTCH_MODE 对齐，支持四种：
+//   1) ESC 遥测       —— 多旋翼主用，读 ESC_TELEMETRY_* 的每路 rpm，取平均/最大；
+//   2) 转速传感器 RPM1 —— 点火器/霍尔接飞控中断口，RPM1_TYPE=2 (GPIO)，经 MAVLink RPM(226) rpm1；
+//   3) 转速传感器 RPM2 —— 同上第二路，RPM2_*，经 RPM(226) rpm2；
+//   4) 串口 ECU / EFI  —— EFI_TYPE 接 ECU，RPM1_TYPE=3 (EFI)，读 EFI_STATUS(225) rpm；
+//      另有自家桥接脚本 ecu-panel/swiwin_ecu_bridge.lua 上报的 NAMED_VALUE_FLOAT ECU_RPM。
+// 基频 f = 转速 ÷ 60，再按阶数展开 1/2/3/4 阶。
 //
 // 参数来源：ArduPilot 4.x，详见 notch-panel/README.md
 //   INS_HNTCH_ENABLE / MODE / FREQ / BW / ATT / REF / FM_RAT / HMNCS / OPTS
@@ -29,15 +35,17 @@ namespace ZhNotch
     public class ZhNotchPlugin : MissionPlanner.Plugin.Plugin
     {
         public override string Name { get { return "ZhNotch"; } }
-        public override string Version { get { return "1.0"; } }
+        public override string Version { get { return "1.1"; } }
         public override string Author { get { return "local"; } }
 
         const int PW = 470;
         const uint MSG_VIBRATION = 241;
         const uint MSG_NAMED_VALUE_FLOAT = 251;
+        const uint MSG_RPM = 226;
+        const uint MSG_EFI_STATUS = 225;
 
         // ───────── 生命周期 ─────────
-        public override bool Init() { return true; }
+        public override bool Init() { BuildMsgMap(); return true; }
 
         public override bool Loaded()
         {
@@ -72,10 +80,19 @@ namespace ZhNotch
         // ───────── 数据缓存（收包线程写）─────────
         volatile float vX, vY, vZ;
         volatile int clip0, clip1, clip2;
-        volatile float ecuRpm;
+        volatile float ecuRpm;                       // 自家桥接脚本 NAMED_VALUE_FLOAT ECU_RPM
         volatile string rpmSrcName = "";
+        volatile float rpm1, rpm2;                   // MAVLink RPM 226：RPM1_/RPM2_ 传感器
+        volatile float efiRpm;                       // EFI_STATUS 225：串口 ECU 转速
+        volatile float escRpmMax, escRpmAvg;          // ESC_TELEMETRY_*：本包内各路电机的最大/平均
+        volatile int escRpmN;
         DateTime lastVibe = DateTime.MinValue;
         DateTime lastRpm = DateTime.MinValue;
+        DateTime lastRpmMsg = DateTime.MinValue;
+        DateTime lastEfi = DateTime.MinValue;
+        DateTime lastEsc = DateTime.MinValue;
+
+        const double ALIVE_SEC = 3.0;   // 超过这个时间没更新就认为该源掉了
 
         void OnPacket(object sender, MAVLink.MAVLinkMessage m)
         {
@@ -106,6 +123,49 @@ namespace ZhNotch
                         ecuRpm = F(d, fs, "value");
                         rpmSrcName = n.Trim().TrimEnd('\0').ToUpperInvariant();
                         lastRpm = DateTime.Now;
+                    }
+                }
+                else if (id == MSG_RPM)
+                {
+                    // RPM1_/RPM2_ 传感器（点火器接中断口 → RPM1_TYPE=2，或 EFI → =3）。
+                    // 字段名 rpm1/rpm2；老固件可能只填 rpm1。
+                    FieldInfo[] fs = Fields(d);
+                    rpm1 = F(d, fs, "rpm1");
+                    rpm2 = F(d, fs, "rpm2");
+                    lastRpmMsg = DateTime.Now;
+                }
+                else if (id == MSG_EFI_STATUS)
+                {
+                    FieldInfo[] fs = Fields(d);
+                    float r = F(d, fs, "rpm");
+                    if (r >= 0)
+                    {
+                        efiRpm = r;
+                        lastEfi = DateTime.Now;
+                    }
+                }
+                else if (escMsgStart != null)
+                {
+                    int start;
+                    if (!escMsgStart.TryGetValue(id, out start)) return;
+                    FieldInfo[] fs = Fields(d);
+                    float[] rp = Arr(d, fs, "rpm");
+                    if (rp == null || rp.Length == 0) return;
+                    float mx = 0f, sum = 0f;
+                    int n = 0;
+                    for (int k = 0; k < rp.Length; k++)
+                    {
+                        if (rp[k] <= 0f) continue;      // 该路没接或没上报
+                        if (rp[k] > mx) mx = rp[k];
+                        sum += rp[k];
+                        n++;
+                    }
+                    if (n > 0)
+                    {
+                        escRpmMax = mx;
+                        escRpmAvg = sum / n;
+                        escRpmN = n;
+                        lastEsc = DateTime.Now;
                     }
                 }
             }
@@ -184,6 +244,55 @@ namespace ZhNotch
                 catch { return ""; }
             }
             return "";
+        }
+
+        static float[] Arr(object d, FieldInfo[] fs, string name)
+        {
+            for (int i = 0; i < fs.Length; i++)
+            {
+                if (!string.Equals(fs[i].Name, name, StringComparison.OrdinalIgnoreCase)) continue;
+                try
+                {
+                    Array a = fs[i].GetValue(d) as Array;
+                    if (a == null) return null;
+                    float[] r = new float[a.Length];
+                    for (int k = 0; k < a.Length; k++)
+                    {
+                        try { r[k] = Convert.ToSingle(a.GetValue(k)); }
+                        catch { r[k] = 0f; }
+                    }
+                    return r;
+                }
+                catch { return null; }
+            }
+            return null;
+        }
+
+        // ESC_TELEMETRY_1_TO_4 … 29_TO_32 的 msgid → 起始电机号。本机 MAVLink.dll 没有 ESC_STATUS(291)。
+        static Dictionary<uint, int> escMsgStart;
+
+        static void BuildMsgMap()
+        {
+            Dictionary<uint, int> d = new Dictionary<uint, int>();
+            try
+            {
+                foreach (object v in Enum.GetValues(typeof(MAVLink.MAVLINK_MSG_ID)))
+                {
+                    string n = v.ToString();
+                    if (!n.StartsWith("ESC_TELEMETRY_")) continue;
+                    string[] parts = n.Substring("ESC_TELEMETRY_".Length).Split('_');
+                    int start;
+                    if (parts.Length > 0 && int.TryParse(parts[0], out start))
+                    {
+                        uint id = Convert.ToUInt32(v);
+                        if (!d.ContainsKey(id)) d[id] = start;
+                    }
+                }
+            }
+            catch { }
+            if (d.Count == 0)
+                for (int k = 0; k < 8; k++) d[(uint)(11030 + k)] = 1 + k * 4;
+            escMsgStart = d;
         }
 
         // ───────── 工具栏勾选框 ─────────
@@ -492,7 +601,7 @@ namespace ZhNotch
         // ───────── 面板 ─────────
         VibeChart chart;
         Label lblState, lblVibe, lblRpm, lblHarm, lblHint, lblStatus;
-        ComboBox cmbEnable, cmbMode;
+        ComboBox cmbEnable, cmbMode, cmbSrc;
         NumericUpDown numFreq, numBw, numAtt, numRef, numFmRat;
         NumericUpDown numGyro, numAccel;
         NumericUpDown numNotchFreq, numNotchBw, numNotchAtt;
@@ -505,9 +614,15 @@ namespace ZhNotch
 
         bool hmncsTouched = false, optsTouched = false;
 
+        // 转速来源：0 自动 / 1 ESC 遥测 / 2 RPM1 / 3 RPM2 / 4 EFI(串口ECU) / 5 ECU 桥接脚本
+        static readonly string[] SRC_ITEMS = new string[] {
+            "自动（ESC 优先）", "ESC 遥测", "RPM1 传感器", "RPM2 传感器", "EFI / 串口 ECU", "ECU 桥接脚本" };
+
         const string HINT_TEXT =
-            "频谱分析仍要走日志：INS_LOG_BAT_MASK=1 + INS_LOG_BAT_OPT=4（4.5+ 用 INS_RAW_LOG_OPT=10），"
-            + "落地后用 ArduPilot FilterReview 工具看 IMU 频谱；本页做参数配置与振动监视，不能替代日志分析。";
+            "多旋翼/复合翼：源用 ESC 遥测（MODE=3）最省事，8 电机时每电机一套陷波，"
+            + "阶数别超过 3；油动/涡喷：点火器接中断口用 RPM1_TYPE=2，或 ECU 串口用 RPM1_TYPE=3(EFI)，"
+            + "跟踪模式选 2 或 5。频谱分析仍要走日志：INS_LOG_BAT_MASK=1 + INS_LOG_BAT_OPT=4"
+            + "（4.5+ 用 INS_RAW_LOG_OPT=10），落地用 FilterReview 看 IMU 频谱，本页不能替代日志分析。";
 
         Panel BuildPanel()
         {
@@ -523,7 +638,7 @@ namespace ZhNotch
 
             int y = 8;
             Label title = new Label();
-            title.Text = "谐波滤波调试 v1.0";
+            title.Text = "谐波滤波调试 v1.1";
             title.Font = new Font("微软雅黑", 10f, FontStyle.Bold);
             title.AutoSize = true;
             title.Location = new Point(10, y);
@@ -565,16 +680,24 @@ namespace ZhNotch
             MakeSection(p, "基频助手（f = 转速 ÷ 60）", y);
             y += 22;
 
-            lblRpm = MakeLabel(p, "ECU 转速 —", 10, y, true);
-            Button btnUseRpm = MakeButton(p, "取当前转速", 300, y - 4, 100, 24, delegate { UseEcuRpm(); });
+            MakeLabel(p, "来源", 10, y + 4, true);
+            cmbSrc = MakeCombo(p, 46, y, 150, SRC_ITEMS, 0);
+            cmbSrc.Name = "cmbSrc";
+            Button btnUseRpm = MakeButton(p, "取当前转速", 204, y - 1, 104, 24, delegate { UseRpm(cmbSrc.SelectedIndex); });
             btnUseRpm.Name = "btnUseRpm";
-            y += 26;
+            y += 28;
 
             MakeLabel(p, "手动转速", 10, y + 4, true);
-            numManualRpm = MakeNum(p, 78, y, 90, 0, 200000, 0, 0);
-            MakeButton(p, "算基频", 174, y - 1, 66, 24, delegate { CalcFromManual(); });
-            lblHarm = MakeLabel(p, "1阶 —  2阶 —  3阶 —  4阶 —", 248, y + 4, true);
+            numManualRpm = MakeNum(p, 74, y, 90, 0, 200000, 0, 0);
+            MakeButton(p, "算基频", 170, y - 1, 66, 24, delegate { CalcFromManual(); });
             y += 28;
+
+            lblRpm = MakeLabel(p, "转速 —", 10, y, true);
+            lblRpm.MaximumSize = new Size(PW - 24, 0);
+            y += 54;   // 摘要 + 诊断行，最多折三行
+
+            lblHarm = MakeLabel(p, "1阶 —  2阶 —  3阶 —  4阶 —", 10, y, true);
+            y += 26;
 
             // ---- 谐波陷波 ----
             MakeSection(p, "谐波陷波 INS_HNTCH_*", y);
@@ -583,8 +706,9 @@ namespace ZhNotch
             MakeLabel(p, "启用", 10, y + 4, true);
             cmbEnable = MakeCombo(p, 46, y, 90, new string[] { "0 关闭", "1 启用" }, 0);
             MakeLabel(p, "跟踪模式", 150, y + 4, true);
-            cmbMode = MakeCombo(p, 216, y, 150, new string[] {
-                "0 固定频率", "1 油门", "2 转速传感器", "3 ESC 遥测（推荐）" }, 0);
+            cmbMode = MakeCombo(p, 216, y, 168, new string[] {
+                "0 固定频率", "1 油门", "2 转速传感器1", "3 ESC 遥测（推荐）",
+                "4 飞行中 FFT", "5 转速传感器2" }, 0);
             y += 28;
 
             MakeLabel(p, "基频 FREQ", 10, y + 4, true);
@@ -723,7 +847,6 @@ namespace ZhNotch
             bool conn = Connected();
             DateTime now = DateTime.Now;
             bool vibeAlive = (now - lastVibe).TotalSeconds < 2.0;
-            bool rpmAlive = (now - lastRpm).TotalSeconds < 3.0;
 
             if (lblState != null && !lblState.IsDisposed)
             {
@@ -743,11 +866,27 @@ namespace ZhNotch
 
             if (lblRpm != null && !lblRpm.IsDisposed)
             {
-                if (rpmAlive && ecuRpm > 1)
-                    lblRpm.Text = string.Format("ECU 转速 {0:0} rpm（{1}）  →  基频 {2:0.0} Hz",
-                        ecuRpm, rpmSrcName, ecuRpm / 60f);
-                else
-                    lblRpm.Text = "ECU 转速 —（未收到 NAMED_VALUE_FLOAT 转速，例 ecu_rpm）";
+                DateTime t = now;
+                bool escOk = (t - lastEsc).TotalSeconds < ALIVE_SEC && escRpmN > 0;
+                bool rpOk = (t - lastRpmMsg).TotalSeconds < ALIVE_SEC;
+                bool efiOk = (t - lastEfi).TotalSeconds < ALIVE_SEC;
+                bool ecuOk = (t - lastRpm).TotalSeconds < ALIVE_SEC;
+
+                double sel; string how;
+                bool ok = PickRpm(cmbSrc == null ? 0 : cmbSrc.SelectedIndex, out sel, out how);
+
+                // 第二行是诊断：四个源都列出来，掉线的显示「—」，一眼看出该去查哪一段
+                string diag = string.Format("ESC {0} · R1 {1} · R2 {2} · EFI {3} · ECU {4}",
+                    escOk ? string.Format("{0}路 {1:0}/{2:0}", escRpmN, escRpmAvg, escRpmMax) : "—",
+                    rpOk ? string.Format("{0:0}", rpm1) : "—",
+                    rpOk ? string.Format("{0:0}", rpm2) : "—",
+                    efiOk ? string.Format("{0:0}", efiRpm) : "—",
+                    ecuOk ? string.Format("{0:0}", ecuRpm) : "—");
+
+                lblRpm.Text = (ok
+                        ? string.Format("{0} {1:0} rpm → 基频 {2:0.0} Hz", how, sel, sel / 60.0)
+                        : "转速 —（当前来源没有数据，看下行哪一项是「—」）")
+                    + "\r\n" + diag;
             }
 
             // 连上飞控后自动读一次（参数表下载需要时间，最多重试 10 次 × 2 秒）
@@ -765,16 +904,71 @@ namespace ZhNotch
         }
 
         // ───────── 基频助手 ─────────
-        void UseEcuRpm()
+        // 按选中的来源取转速；0=自动，其余对应 SRC_ITEMS。取不到返回 false。
+        bool PickRpm(int srcIdx, out double rpm, out string how)
         {
-            if ((DateTime.Now - lastRpm).TotalSeconds > 3.0 || ecuRpm <= 1)
+            rpm = 0; how = "";
+            DateTime now = DateTime.Now;
+            bool escOk = (now - lastEsc).TotalSeconds < ALIVE_SEC && escRpmN > 0;
+            bool rpOk = (now - lastRpmMsg).TotalSeconds < ALIVE_SEC;
+            bool efiOk = (now - lastEfi).TotalSeconds < ALIVE_SEC;
+            bool ecuOk = (now - lastRpm).TotalSeconds < ALIVE_SEC;
+
+            switch (srcIdx)
             {
-                Status("没有 ECU 转速：未收到 NAMED_VALUE_FLOAT 转速（ecu_rpm）或已超时 3 秒。");
+                case 1:
+                    if (escOk) { rpm = escRpmAvg; how = "ESC 平均"; return true; }
+                    return false;
+                case 2:
+                    if (rpOk && rpm1 > 1) { rpm = rpm1; how = "RPM1 传感器"; return true; }
+                    return false;
+                case 3:
+                    if (rpOk && rpm2 > 1) { rpm = rpm2; how = "RPM2 传感器"; return true; }
+                    return false;
+                case 4:
+                    if (efiOk && efiRpm > 1) { rpm = efiRpm; how = "EFI 发动机"; return true; }
+                    return false;
+                case 5:
+                    if (ecuOk && ecuRpm > 1) { rpm = ecuRpm; how = "ECU 脚本"; return true; }
+                    return false;
+            }
+            // 自动：ESC 优先（多旋翼主用），再 RPM1、RPM2、EFI、桥接脚本
+            if (escOk) { rpm = escRpmAvg; how = "ESC 平均"; return true; }
+            if (rpOk && rpm1 > 1) { rpm = rpm1; how = "RPM1 传感器"; return true; }
+            if (rpOk && rpm2 > 1) { rpm = rpm2; how = "RPM2 传感器"; return true; }
+            if (efiOk && efiRpm > 1) { rpm = efiRpm; how = "EFI 发动机"; return true; }
+            if (ecuOk && ecuRpm > 1) { rpm = ecuRpm; how = "ECU 脚本（" + rpmSrcName + "）"; return true; }
+            return false;
+        }
+
+        void UseRpm(int srcIdx)
+        {
+            double rpm; string how;
+            if (!PickRpm(srcIdx, out rpm, out how) || rpm <= 1)
+            {
+                Status("当前来源没有转速数据：检查 ESC 遥测 / RPM1_TYPE / EFI_TYPE 是否已配好。");
                 return;
             }
-            double f = ecuRpm / 60.0;
+            double f = rpm / 60.0;
             SetFreq(f);
-            Status(string.Format("已按 ECU 转速 {0:0} rpm（{1}）填入基频 {2:0.0} Hz。", ecuRpm, rpmSrcName, f));
+            Status(string.Format("已按 {0} {1:0} rpm 填入基频 {2:0.0} Hz。", how, rpm, f));
+            WarnModeMismatch(srcIdx);
+        }
+
+        // 来源和 INS_HNTCH_MODE 不匹配时提醒一句（不阻止操作，只提示）
+        void WarnModeMismatch(int srcIdx)
+        {
+            if (cmbMode == null || cmbMode.IsDisposed) return;
+            int mode = cmbMode.SelectedIndex;
+            string want = null;
+            if ((srcIdx == 0 || srcIdx == 1) && mode != 3) want = "3 ESC 遥测";
+            else if (srcIdx == 2 && mode != 2) want = "2 转速传感器1";
+            else if (srcIdx == 3 && mode != 5) want = "5 转速传感器2";
+            else if (srcIdx == 4 && mode != 2) want = "2 转速传感器1（RPM1_TYPE=3 EFI）";
+            else if (srcIdx == 5 && mode != 2) want = "2 转速传感器1（RPM1_TYPE=3 EFI）";
+            if (want != null)
+                Status(string.Format("基频已按 {0:0.0} Hz 填入；但跟踪模式现在是「{1}」，用这个源应在模式 {2}。",
+                    (double)numFreq.Value, cmbMode.Text, want));
         }
 
         void CalcFromManual()

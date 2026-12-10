@@ -3,42 +3,90 @@
 ArduPilot **谐波陷波滤波器（INS_HNTCH_\*）** + **静态陷波（INS_NOTCH_\*）** 配置，
 以及 IMU 振动实时监视（MAVLink `VIBRATION` 241）。
 
+**主要用途是多旋翼和复合翼（QuadPlane）**：这类机型的振动几乎全部来自电机转动基频及其谐波，
+陷波跟住转速就能把窄带峰值压下去。油动（含涡喷）同样适用，只是转速来源换成发动机转速。
+
 ## 能做什么
 
 - 振动实时值 X/Y/Z + 加速度计削波计数（`clipping_0/1/2`）+ 60 秒三轴曲线
-- 基频助手：ECU 转速 → 基频（`f = RPM ÷ 60`），自动算出 1/2/3/4 阶频率
-  - 「取当前转速」直接读 ECU 遥测上报的转速（`NAMED_VALUE_FLOAT` 251）
-  - 名字容错：主用 `ECU_RPM`（我们自己维护的 `ecu-panel/swiwin_ecu_bridge.lua`，
-    前缀 `ECU_` + `RPM`，全大写）；另兼容 `ecu_rpm` / `ECU_RMP` / `RPM` / `ECU_N1` 等写法
+- 基频助手：转速 → 基频（`f = RPM ÷ 60`），自动算出 1/2/3/4 阶频率
+  - **转速来源可切换**：ESC 遥测（多旋翼主用，多路取平均/峰值）/ RPM1 / RPM2 传感器 / EFI 串口 ECU / 自家 ECU 桥接脚本 / 自动（ESC 优先）
+  - 界面上一直显示四个源的实时值，哪一项是「—」就说明那一段没配好
   - 也可手填转速算基频
 - 读写 `INS_HNTCH_*` 全套参数、`INS_GYRO_FILTER`、`INS_ACCEL_FILTER`、`FFT_ENABLE`、`INS_NOTCH_*`
 - 参数存在性检查：读不到 `INS_HNTCH_ENABLE` 就明确提示并**禁用写入**，不会假装读到 0
-- 位掩码防误删：`HMNCS`/`OPTS` 只有着你动过勾选才写，避免把 5~16 阶或「全 IMU」等高位抹掉
+- 位掩码防误删：`HMNCS`/`OPTS` 只有你动过勾选才写，避免把 5~16 阶或「全 IMU」等高位抹掉
+- 来源与跟踪模式不匹配时给一句提醒（例如源选 ESC 但 `MODE` 还是 2）
 
 ## 参数速查
 
 | 参数 | 含义 | 取值 / 建议 |
 |---|---|---|
 | `INS_HNTCH_ENABLE` | 总开关 | 0 关 / 1 开 |
-| `INS_HNTCH_MODE` | 频率跟踪模式 | 0 固定频率、1 油门、2 转速传感器、**3 ESC 遥测（推荐）** |
-| `INS_HNTCH_FREQ` | 基频（Hz） | 悬停时基频，或按转速算 `RPM/60` |
+| `INS_HNTCH_MODE` | 频率跟踪模式 | 0 固定频率、1 油门、**2 转速传感器 RPM1**、**3 ESC 遥测（多旋翼首选）**、4 飞行中 FFT、**5 转速传感器 RPM2** |
+| `INS_HNTCH_FREQ` | 基频（Hz） | 转速源失效时的兜底频率，也是日志分析出的峰值频率 |
 | `INS_HNTCH_BW` | 带宽（Hz） | 取基频的 1/4 ~ 1/2；开多源时 ≤ 1/4 |
 | `INS_HNTCH_ATT` | 衰减（dB） | 一般 20~40，够用就行，别盲目加大 |
-| `INS_HNTCH_REF` | 参考值 | 油门模式 = 悬停油门 `MOT_THST_HOVER`；ESC 模式 = 1 |
+| `INS_HNTCH_REF` | 参考值 | **只有油门模式要填** = 悬停油门 `MOT_THST_HOVER`；ESC / 转速传感器 / FFT 模式填 **1** |
 | `INS_HNTCH_FM_RAT` | 最小频率比 | 默认 1；低油门振动大再小幅下调，**不得低于陀螺低通截止频率** |
 | `INS_HNTCH_HMNCS` | 谐波位掩码 | bit0=1阶、bit1=2阶、bit2=3阶、bit3=4阶 …… bit15=16阶；界面只做 1~4 阶快捷勾选 |
 | `INS_HNTCH_OPTS` | 选项位掩码 | 1=双陷波、2=多源、4=循环率更新、8=全 IMU、16=三陷波；多电机通常要 2+4 |
 
 低通：`INS_GYRO_FILTER` / `INS_ACCEL_FILTER`（默认 20Hz）。
 
-## 涡喷机型注意
+## 基频来源怎么配（按机型选）
 
-涡喷的振动源不是螺旋桨，而是发动机转子/油泵，转速常在 2 万~10 万转/分：
+### 多旋翼 / 复合翼 → ESC 遥测（`MODE=3`）
 
-- 基频 = `RPM ÷ 60`。3 万转 → 500Hz，10 万转 → 1667Hz（界面上限 2000Hz）
-- 基频高于陀螺低通截止频率时，陷波才有意义；先把 `INS_GYRO_FILTER` 提上来，
-  再用陷波压窄带峰值，两者配合，别指望陷波解决宽带噪声
-- 如果 ECU 转速能稳定上报，`MODE=2`（转速传感器）跟踪最准；只有电调遥测时用 `MODE=3`
+- BLHeli_32 / BLHeli_S 串口遥测，或 DroneCAN（好盈、T-Motor 等）电调
+- 多电机必须开 **多源**：`INS_HNTCH_OPTS` 加 2（bit1），这样每台电机各自一套陷波；
+  不开就是按所有电机的**平均**转速设中心频率
+- 阶数要克制：8 电机 × 3 阶 = 24 个滤波器，再加三陷波会吃满 CPU（F4 更危险）
+- `INS_HNTCH_REF` 填 1（ESC 模式的参考值是常数，不是悬停油门）
+
+### 油动 / 涡喷 → 发动机转速（`MODE=2` 用 RPM1，`MODE=5` 用 RPM2）
+
+**路子一：点火器/霍尔 → 飞控中断口**
+
+| 参数 | 设置 |
+|---|---|
+| `SERVOx_FUNCTION` | `-1`，把该输出脚变成 GPIO |
+| `RPM1_TYPE` | `2`（GPIO 中断计数） |
+| `RPM1_PIN` | `50~55` 对应 AUX1~AUX6（按板子 GPIO 编号，也可能是 54 这种） |
+| `RPM1_SCALING` | 每转脉冲数的**倒数**：单磁钢=1，20 极电机（10 极对）=0.1 |
+| `RPM1_MIN` / `RPM1_MAX` | 先留默认；超范围会**直接报 0**，调之前别乱改 |
+
+数据经 MAVLink `RPM`(226) 的 `rpm1` 出来 → 面板来源选「RPM1 传感器」。
+
+**路子二：ECU 串口 / EFI**
+
+| 参数 | 设置 |
+|---|---|
+| `EFI_TYPE` | 按 ECU 选：1 Serial-MS、2 NWPMU、3 Serial-Lutan、4 Loweheiser、5 DroneCAN、6 Currawong、7 Scripting、8 Hirth、9 MAVLink |
+| `RPM1_TYPE` | `3`（EFI），让 RPM 库直接吃 EFI 的 `engine_speed_rpm` |
+
+数据经 `EFI_STATUS`(225) 的 `rpm` → 面板来源选「EFI / 串口 ECU」；
+也可以让我们自己的 `ecu-panel/swiwin_ecu_bridge.lua` 上报 `ECU_RPM` → 选「ECU 桥接脚本」。
+
+> `RPMx_TYPE` 全表：0 关闭、1 保留（等同 GPIO）、2 GPIO 中断、3 EFI、4 谐波陷波中心频率（伪传感器）、
+> 5 ESC 遥测平均（配 `RPMx_ESC_MASK` 位掩码选电机）、6 Generator、7 DroneCAN。
+
+### 转速 → 基频的量级参考
+
+| 机型 | 转速 | 基频 |
+|---|---|---|
+| 多旋翼（5" ~ 30" 桨） | 5,000 ~ 12,000 rpm | 83 ~ 200 Hz |
+| 复合翼巡航电机 | 4,000 ~ 10,000 rpm | 67 ~ 167 Hz |
+| 涡喷（怠速 ~ 满转） | 38,000 ~ 100,000 rpm | 633 ~ 1,667 Hz |
+
+基频高于陀螺低通截止频率时陷波才有意义：先把 `INS_GYRO_FILTER` 提上来，再用陷波压窄带峰值，
+两者配合，别指望陷波解决宽带噪声。
+
+### 面板上那行「源 …」一直是「—」
+
+`RPM`(226) / `EFI_STATUS`(225) 不在默认高频流里。飞控侧参数（`RPM1_TYPE`、`EFI_TYPE`）确认配好
+且重启过之后，如果还是「—」，去 MP 的参数树把 `SRx_EXTRA*` 类速率调高，或用「消息速率」页单独把
+RPM / EFI_STATUS 打开。
 
 ## 调参流程（照这个顺序，别跳步）
 
@@ -84,7 +132,7 @@ ArduPilot **谐波陷波滤波器（INS_HNTCH_\*）** + **静态陷波（INS_NOT
 1. 完全退出 Mission Planner（任务管理器确认无 `MissionPlanner.exe`）
 2. 右键 `一键部署zh-notch插件.bat` → **以管理员身份运行**；或手工把 `zh-notch.cs` 复制到
    `C:\Program Files (x86)\Mission Planner\plugins\`
-3. 核对打印的字节数（v1.0 = **44,266**）
+3. 核对打印的字节数（v1.1 = **53,870**）
 4. 启动 MP，飞行数据页工具栏应出现第五个勾选框「谐波滤波」
 
 插件只在 MP 启动时用 Roslyn 现场编译，热替换不生效；编译失败是静默的，
@@ -104,3 +152,4 @@ ArduPilot **谐波陷波滤波器（INS_HNTCH_\*）** + **静态陷波（INS_NOT
 | 日期 | 版本 | 说明 |
 |---|---|---|
 | 2026-12-10 | v1.0 | 首版：振动监视 + 基频助手 + INS_HNTCH_\*/INS_NOTCH_\*/低通/FFT 参数读写 |
+| 2026-12-10 | v1.1 | 基频来源扩到四种（ESC 遥测 / RPM1 / RPM2 / EFI·ECU 脚本），加来源下拉与四源实时诊断行；MODE 补 5（RPM2）；来源与模式不匹配时提醒；文档改为「多旋翼/复合翼为主」 |
