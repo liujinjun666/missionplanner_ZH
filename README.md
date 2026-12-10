@@ -13,8 +13,8 @@
 | `main` | 集成基线（三项合并，可直接部署本机验证） | 全部 | — |
 | `release` | **打包专用**：只接收合并、不直接改代码，出包与打版本标签都在这里 | 全部（打包时剔除 `zh-diag.cs`） | 按发布记录 |
 | `feature/mp-cn` | **MP 中文化**：界面汉化、品牌替换、中文参数表、菜单汉化、快捷视图汉化 | `mp-cn/` | v1.1 |
-| `feature/ecu-panel` | **玄云 ECU 控件**：飞行数据页 ECU 面板（转速/排气温度/推力/油量等遥测 + 双向控制） | `ecu-panel/` | v1.2 |
-| `feature/net-panel` | **飞控网口调试控件**：NET_P1~P4 四个网口读写、高亮、通讯指示、抓包监听 | `net-panel/` | v1.1 |
+| `feature/ecu-panel` | **玄云 ECU 控件**：飞行数据页 ECU 面板（转速/排气温度/推力/油量等遥测 + 双向控制） | `ecu-panel/` | v1.3 |
+| `feature/net-panel` | **飞控网口调试控件**：NET_P1~P4 四个网口读写、高亮、通讯指示、抓包监听 | `net-panel/` | v1.2 |
 | `feature/serial-monitor` | **遥测通信监听**：监听 MP 当前连接的收发报文、字段/十六进制详情、消息类型单选+多选、STATUSTEXT 打印着色、过滤/保存/导出、发送页（22 条 MAV_CMD，每条命令自带专属参数控件 + 写参数） | `serial-monitor/` | v1.4 |
 
 工作方式：
@@ -65,13 +65,13 @@ mp-cn/                        【feature/mp-cn】MP 中文化
   zh-quickview-rf.cs          快捷视图汉化
 
 ecu-panel/                    【feature/ecu-panel】玄云 ECU 控件
-  zh-ecu.cs                   面板插件（v1.2，宽 395px）
+  zh-ecu.cs                   面板插件（v1.3，宽 395px，标题栏带「关闭」按钮）
   swiwin_ecu_bridge.lua       ECU 通讯桥接脚本（跑在飞控上）
   LHY_motor.lua               发动机控制脚本
   玄云ECU双向控制方案_部署与使用说明.md
 
 net-panel/                    【feature/net-panel】飞控网口调试控件
-  zh-net.cs                   NET_P1~P4 读写/高亮/通讯指示/抓包（v1.1，47,987 字节）
+  zh-net.cs                   NET_P1~P4 读写/高亮/通讯指示/抓包（v1.2，49,284 字节，标题栏带「关闭」按钮）
   一键部署zh-net插件.bat        本机部署（拷贝+校验+可选自动重启 MP）
 
 serial-monitor/               【feature/serial-monitor】遥测通信监听
@@ -126,6 +126,8 @@ C:\Program Files (x86)\Mission Planner\plugins\
 
 | 日期 | 项目 | 版本 | 说明 |
 |---|---|---|---|
+| 2026-12-10 | ECU 控件 | v1.3 | 面板标题栏右上角加「关闭」按钮（隐藏面板并同步取消工具栏勾选框）；标题与 `Version` 统一为 v1.3 |
+| 2026-12-10 | 网口调试控件 | v1.2 | 面板标题栏右上角加「关闭」按钮（隐藏面板并同步取消工具栏勾选框） |
 | 2026-11-05 | ECU 控件 | v1.2 | 面板收窄至 395px，遥测列重排 |
 | 2026-11-08 | 网口调试控件 | v1.1 | 四网口读写/高亮/通讯指示/监听抓包；修文字底色、框线、监听卡死与闪退 |
 | 2026-11-09 | 发布 | 加固版5 | 首个含「遥测通信监听 v1.4」的安装包（216,142,152 字节）；6 插件 + 10 pdef；已剔除 zh-diag |
