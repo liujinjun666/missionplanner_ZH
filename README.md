@@ -1,7 +1,7 @@
 # 涡喷项目 · Mission Planner 二次开发
 
 面向玄云 SW400Pro 涡喷动力 + ZeroOneX6 飞控的 Mission Planner 定制，包含三个独立开发项。
-三项功能最终打包进同一个 MP 安装包（MSI），但**分分支维护**。
+各模块最终打包进同一个 MP 安装包（MSI），但**分分支维护**。
 
 仓库采用**按模块分子目录**的结构：每个模块独占一个子目录，因此 `feature/*` 分支可以只放本模块子目录，
 既能在分支上单独阅读/编译，也能安全地 `checkout 分支 -- 子目录` 合并回 `main`，不会误覆盖别人的文件。
@@ -10,12 +10,13 @@
 
 | 分支 | 开发项 | 独占子目录 | 当前版本 |
 |---|---|---|---|
-| `main` | 集成基线（三项合并，可直接部署本机验证） | 全部 | — |
+| `main` | 集成基线（各模块合并，可直接部署本机验证） | 全部 | — |
 | `release` | **打包专用**：只接收合并、不直接改代码，出包与打版本标签都在这里 | 全部（打包时剔除 `zh-diag.cs`） | 按发布记录 |
 | `feature/mp-cn` | **MP 中文化**：界面汉化、品牌替换、中文参数表、菜单汉化、快捷视图汉化 | `mp-cn/` | v1.1 |
 | `feature/ecu-panel` | **玄云 ECU 控件**：飞行数据页 ECU 面板（转速/排气温度/推力/油量等遥测 + 双向控制） | `ecu-panel/` | v1.3 |
 | `feature/net-panel` | **飞控网口调试控件**：NET_P1~P4 四个网口读写、高亮、通讯指示、抓包监听 | `net-panel/` | v1.2 |
 | `feature/serial-monitor` | **遥测通信监听**：监听 MP 当前连接的收发报文、字段/十六进制详情、消息类型单选+多选、STATUSTEXT 打印着色、过滤/保存/导出、发送页（22 条 MAV_CMD，每条命令自带专属参数控件 + 写参数） | `serial-monitor/` | v1.4 |
+| `feature/can-esc` | **CAN 电调遥测**：好盈 / T-Motor CAN(DroneCAN) 电调只读显示（最多 32 路，转速/电压/电流/温度/累计电量） | `can-esc/` | v1.0 |
 
 工作方式：
 
@@ -44,6 +45,7 @@ git commit -m "net: 同步网口控件改动"
 | `ecu:` | 玄云 ECU 控件 → `ecu-panel/` |
 | `net:` | 飞控网口调试控件 → `net-panel/` |
 | `serial:` | 遥测通信监听 → `serial-monitor/` |
+| `esc:` | CAN 电调遥测 → `can-esc/` |
 | `docs:` / `chore:` | 文档、脚本（`docs/`、`packages/`）、仓库维护 |
 
 示例：
@@ -79,6 +81,11 @@ serial-monitor/               【feature/serial-monitor】遥测通信监听
   一键部署zh-serial插件.bat     本机部署（拷贝+校验+可选自动重启 MP）
   README.md                   使用说明与坑位
 
+can-esc/                     【feature/can-esc】CAN 电调遥测（只读）
+  zh-esc.cs                   好盈 / T-Motor DroneCAN 电调遥测显示（v1.0，最多 32 路）
+  一键部署zh-esc插件.bat       本机部署（拷贝+校验+可选自动重启 MP）
+  README.md                   数据源说明、排查清单与下一轮计划
+
 docs/                         文档与参考资料
   *.html                      调试指导手册、发动机说明书、参数详解
   *.pdf                       官方技术说明书 / 尺寸图 / ZK 通讯协议
@@ -104,9 +111,10 @@ C:\Program Files (x86)\Mission Planner\plugins\
 
 - `net-panel/zh-net.cs`：双击运行 `net-panel/一键部署zh-net插件.bat`（右键以管理员身份运行），
   脚本会拷贝、打印实际字节数并询问是否自动重启 MP。
+- `can-esc/zh-esc.cs`：双击运行 `can-esc/一键部署zh-esc插件.bat`（右键以管理员身份运行）。
 - `ecu-panel/zh-ecu.cs`、`mp-cn/*.cs`、`serial-monitor/zh-serial.cs`：同样复制到上述目录后重启 MP。
 
-验证入口：MP「飞行数据」页工具栏 →「玄云ECU」「飞控网口」「遥测通信监听」三个勾选框。
+验证入口：MP「飞行数据」页工具栏 →「玄云ECU」「飞控网口」「遥测通信监听」「CAN电调」四个勾选框。
 
 注意：`.cs` 插件由 MP 启动时用 Roslyn 现场编译，**编译失败不会报错，只会静默不加载**。
 排查时看 `zh-diag.cs` 导出的 `C:\ProgramData\Mission Planner\zh_plugin_errors.txt`（含 Roslyn 报错原文）。
@@ -126,6 +134,7 @@ C:\Program Files (x86)\Mission Planner\plugins\
 
 | 日期 | 项目 | 版本 | 说明 |
 |---|---|---|---|
+| 2026-12-10 | CAN 电调遥测 | v1.0 | 新模块：好盈 / T-Motor CAN(DroneCAN) 电调只读显示（MAVLink ESC_TELEMETRY，最多 32 路）；本期不做任何写操作 |
 | 2026-12-10 | ECU 控件 | v1.3 | 面板标题栏右上角加「关闭」按钮（隐藏面板并同步取消工具栏勾选框）；标题与 `Version` 统一为 v1.3 |
 | 2026-12-10 | 网口调试控件 | v1.2 | 面板标题栏右上角加「关闭」按钮（隐藏面板并同步取消工具栏勾选框） |
 | 2026-11-05 | ECU 控件 | v1.2 | 面板收窄至 395px，遥测列重排 |
