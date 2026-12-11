@@ -805,23 +805,24 @@ namespace ZhOutput
                 case 4: case 24: case 25: case 2: case 3:
                 case 16: case 17: case 86: case 87:
                 case 77: case 78:
-                    x = sx * 0.72f; y = 0.08f; break;
-                case 19: x = 0f; y = 0.84f; break;
-                case 21: x = 0f; y = 0.60f; break;
-                case 79: case 80: x = sx * 0.34f; y = 0.80f; break;
-                case 26: x = 0f; y = 0.92f; break;
-                case 29: x = 0f; y = -0.30f; break;
-                case 41: case 75: case 76: x = sx * 0.30f; y = -0.62f; break;
-                default: x = sx * 0.72f; y = 0.08f; break;
+                    x = sx * 0.94f; y = 0.32f; break;      // 机翼后缘最外侧（避开升力电机）
+                case 19: x = -0.36f; y = 0.88f; break;     // 平尾左，与方向舵水平分开
+                case 21: x = 0.36f; y = 0.88f; break;      // 垂尾右
+                case 79: case 80: x = sx * 0.36f; y = 0.88f; break;
+                case 26: x = -0.34f; y = -0.86f; break;
+                case 29: x = 0f; y = 0.46f; break;
+                case 41: case 75: case 76: x = sx * 0.52f; y = -0.62f; break;
+                default: x = sx * 0.94f; y = 0.32f; break;
             }
         }
 
         static void ThrottlePoint(int f, out float x, out float y)
         {
-            if (f == 73) { x = -0.34f; y = -0.72f; }
-            else if (f == 74) { x = 0.34f; y = -0.72f; }
-            else if (f == 81) { x = 0f; y = 0.46f; }
-            else { x = 0f; y = -0.82f; }
+            if (f == 73) { x = -0.62f; y = -0.86f; }
+            else if (f == 74) { x = 0.62f; y = -0.86f; }
+            else if (f == 81) { x = 0f; y = 0.52f; }
+            else if (f == 30 || f == 67 || f == 69) { x = -0.62f; y = 0.52f; }
+            else { x = 0.30f; y = -0.86f; }
         }
 
         void BuildNodes()
@@ -866,7 +867,14 @@ namespace ZhOutput
                     Node n = new Node();
                     n.Ch = ch; n.Func = f; n.Kind = 0; n.Num = mi;
                     n.Dir = hit.Dir; n.Layer = hit.Layer;
-                    n.X = hit.X; n.Y = hit.Y; n.Label = FuncName(f);
+                    if (isQuadPlane)
+                    {
+                        // 复合翼：升力电机装在机翼上，不按多旋翼 X 框架摆到对角线
+                        n.X = hit.X * 0.62f;
+                        n.Y = hit.Y * 0.22f - 0.08f;
+                    }
+                    else { n.X = hit.X; n.Y = hit.Y; }
+                    n.Label = FuncName(f);
                     nodes.Add(n);
                 }
                 else if (IsSurface(f))
@@ -1052,20 +1060,23 @@ namespace ZhOutput
             using (SolidBrush br = new SolidBrush(mid))
                 g.FillPolygon(br, new PointF[] {
                     new PointF(cx, 8), new PointF(cx - 6, 20), new PointF(cx + 6, 20) });
-            Text(g, "前 / FRONT", FONT_TINY, themeSub, cx, 22, true);
+            Text(g, "前 / FRONT", FONT_TINY, themeSub, 12, 10, false);
 
             // 机身轮廓
             if (isPlaneLike) DrawPlaneOutline(g, cx, cy, R, faint, mid);
             else DrawCopterBody(g, cx, cy, R, faint);
 
-            // 机臂：从中心到每个电机
-            for (int i = 0; i < nodes.Count; i++)
+            // 机臂只有纯多旋翼才画：复合翼的升力电机已在机翼上，画粗线会与机身交叉
+            if (isCopter)
             {
-                Node n = nodes[i];
-                if (n.Kind != 0) continue;
-                float x = cx + n.X * R, y = cy + n.Y * R;
-                using (Pen p = new Pen(C_ARM, 6f))
-                    g.DrawLine(p, cx, cy, x, y);
+                for (int i = 0; i < nodes.Count; i++)
+                {
+                    Node n = nodes[i];
+                    if (n.Kind != 0) continue;
+                    float x = cx + n.X * R, y = cy + n.Y * R;
+                    using (Pen p = new Pen(C_ARM, 6f))
+                        g.DrawLine(p, cx, cy, x, y);
+                }
             }
 
             // 节点
@@ -1078,25 +1089,33 @@ namespace ZhOutput
                 if (n.Kind == 0)
                 {
                     if (n.Layer == 1) { x += R * 0.11f; y += R * 0.11f; }
-                    DrawMotor(g, x, y, R * 0.155f, n, pwm, pct);
+                    DrawMotor(g, x, y, R * 0.155f, cy, n, pwm, pct);
                 }
-                else if (n.Kind == 1) DrawServo(g, x, y, R * 0.10f, n, pwm, pct);
-                else DrawThrottle(g, x, y, R * 0.11f, n, pwm, pct);
+                else if (n.Kind == 1) DrawServo(g, x, y, R * 0.10f, cy, n, pwm, pct);
+                else DrawThrottle(g, x, y, R * 0.11f, cy, n, pwm, pct);
             }
 
-            // 图例
-            float ly = h - 20f;
+            // 图例：只留一行，说明文字放面板底部，避免与节点标签叠
+            float ly = h - 18f;
             Legend(g, 12, ly, C_CW, "CW 顺时针");
             Legend(g, 116, ly, C_CCW, "CCW 逆时针");
             Legend(g, 226, ly, C_NYT, "NYT 无偏航");
             Legend(g, 340, ly, C_SERVO, "舵面 / 油门");
-            Text(g, "输出量 = PWM 与百分比（按 SERVOn_MIN/MAX 换算）", FONT_TINY, themeSub, 12, ly - 16, false);
         }
 
         void Legend(Graphics g, float x, float y, Color c, string s)
         {
             using (SolidBrush br = new SolidBrush(c)) g.FillEllipse(br, x, y + 2, 10, 10);
             Text(g, s, FONT_TINY, themeSub, x + 15, y, false);
+        }
+
+        // 标签朝远离画布中心的方向摆放，避免全部挤在中轴
+        void NodeText(Graphics g, float x, float y, float r, float cy, string l1, string l2, Color c2)
+        {
+            bool up = y < cy;
+            float ty = up ? y - r - 30f : y + r + 2f;
+            Text(g, l1, FONT_TINY, themeFore, x, ty, true);
+            Text(g, l2, FONT_TINY, c2, x, ty + 14f, true);
         }
 
         void DrawCopterBody(Graphics g, float cx, float cy, float R, Color faint)
@@ -1172,7 +1191,7 @@ namespace ZhOutput
             }
         }
 
-        void DrawMotor(Graphics g, float x, float y, float r, Node n, float pwm, float pct)
+        void DrawMotor(Graphics g, float x, float y, float r, float cy, Node n, float pwm, float pct)
         {
             Color dirC = n.Dir > 0 ? C_CW : (n.Dir < 0 ? C_CCW : C_NYT);
             bool alive = pwm > 0f;
@@ -1207,11 +1226,10 @@ namespace ZhOutput
 
             string l1 = "CH" + n.Ch + (n.Layer == 1 ? " 下" : "");
             string l2 = alive ? ((int)pwm + " / " + pct.ToString("0") + "%") : "—";
-            Text(g, l1, FONT_TINY, themeFore, x, y + r + 2, true);
-            Text(g, l2, FONT_TINY, alive ? MP_BTN_TOP : themeSub, x, y + r + 15, true);
+            NodeText(g, x, y, r, cy, l1, l2, alive ? MP_BTN_TOP : themeSub);
         }
 
-        void DrawServo(Graphics g, float x, float y, float r, Node n, float pwm, float pct)
+        void DrawServo(Graphics g, float x, float y, float r, float cy, Node n, float pwm, float pct)
         {
             bool alive = pwm > 0f;
             float def = 0f;
@@ -1239,11 +1257,10 @@ namespace ZhOutput
 
             string l1 = "CH" + n.Ch + " " + n.Label;
             string l2 = alive ? ((int)pwm + " / " + pct.ToString("0") + "%") : "—";
-            Text(g, l1, FONT_TINY, themeFore, x, y + r + 2, true);
-            Text(g, l2, FONT_TINY, alive ? MP_BTN_TOP : themeSub, x, y + r + 15, true);
+            NodeText(g, x, y, r, cy, l1, l2, alive ? MP_BTN_TOP : themeSub);
         }
 
-        void DrawThrottle(Graphics g, float x, float y, float r, Node n, float pwm, float pct)
+        void DrawThrottle(Graphics g, float x, float y, float r, float cy, Node n, float pwm, float pct)
         {
             bool alive = pwm > 0f;
             Color c = alive ? Mix(MP_FIELD, C_SERVO, pct / 100f) : MP_FIELD;
@@ -1255,9 +1272,9 @@ namespace ZhOutput
             using (SolidBrush br = new SolidBrush(Color.FromArgb(alive ? 200 : 60,
                 MP_BTN_TOP.R, MP_BTN_TOP.G, MP_BTN_TOP.B)))
                 g.FillRectangle(br, x - r * 0.32f, y - r * 0.5f - len, r * 0.64f, len);
-            Text(g, "CH" + n.Ch + " " + n.Label, FONT_TINY, themeFore, x, y + r + 2, true);
-            Text(g, alive ? ((int)pwm + " / " + pct.ToString("0") + "%") : "—",
-                FONT_TINY, alive ? MP_BTN_TOP : themeSub, x, y + r + 15, true);
+            NodeText(g, x, y, r, cy, "CH" + n.Ch + " " + n.Label,
+                alive ? ((int)pwm + " / " + pct.ToString("0") + "%") : "—",
+                alive ? MP_BTN_TOP : themeSub);
         }
     }
 }
