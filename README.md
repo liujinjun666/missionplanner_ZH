@@ -1,6 +1,6 @@
 # 涡喷项目 · Mission Planner 二次开发
 
-面向玄云 SW400Pro 涡喷动力 + ZeroOneX6 飞控的 Mission Planner 定制，包含三个独立开发项。
+面向玄云 SW400Pro 涡喷动力 + ZeroOneX6 飞控的 Mission Planner 定制，包含多个独立开发项。
 各模块最终打包进同一个 MP 安装包（MSI），但**分分支维护**。
 
 仓库采用**按模块分子目录**的结构：每个模块独占一个子目录，因此 `feature/*` 分支可以只放本模块子目录，
@@ -18,6 +18,7 @@
 | `feature/serial-monitor` | **遥测通信监听**：监听 MP 当前连接的收发报文、字段/十六进制详情、消息类型单选+多选、STATUSTEXT 打印着色、过滤/保存/导出、发送页（22 条 MAV_CMD，每条命令自带专属参数控件 + 写参数） | `serial-monitor/` | v1.4 |
 | `feature/can-esc` | **CAN 电调遥测**：好盈 / T-Motor CAN(DroneCAN) 电调只读显示（最多 8 路同屏，面板尺寸自适应，转速/电压/电流/温度/累计电量） | `can-esc/` | v1.1 |
 | `feature/notch-panel` | **谐波滤波调试**：振动监视（VIBRATION 241）+ 多源基频助手（ESC/RPM1/RPM2/EFI）+ INS_HNTCH_*/INS_NOTCH_*/低通 + FFT_* 动态参数，四页按钮式标签 + 紧凑可缩放面板 + UI 照抄 MP 黄绿渐变按钮 | `notch-panel/` | v1.8 |
+| `feature/output-panel` | **输出通道显示**：读参数判定机型（Copter/QuadPlane/Plane）+ ArduPilot 官网 45 种机架电机顺序图 + 16 路 PWM/百分比 + 螺旋桨/舵面/油门运转动图 | `output-panel/` | v1.0 |
 
 工作方式：
 
@@ -38,7 +39,7 @@ git commit -m "net: 同步网口控件改动"
 
 ### 提交信息规范
 
-统一 `<模块>: <做了什么>`，模块前缀固定四个：
+统一 `<模块>: <做了什么>`，模块前缀如下：
 
 | 前缀 | 适用 |
 |---|---|
@@ -48,6 +49,7 @@ git commit -m "net: 同步网口控件改动"
 | `serial:` | 遥测通信监听 → `serial-monitor/` |
 | `esc:` | CAN 电调遥测 → `can-esc/` |
 | `notch:` | 谐波滤波器调试 → `notch-panel/` |
+| `out:` | 输出通道显示 → `output-panel/` |
 | `docs:` / `chore:` | 文档、脚本（`docs/`、`packages/`）、仓库维护 |
 
 示例：
@@ -93,6 +95,11 @@ notch-panel/                 【feature/notch-panel】谐波滤波器调试
   一键部署zh-notch插件.bat     本机部署（拷贝+校验+可选自动重启 MP）
   README.md                   参数速查、涡喷机型注意事项、调参流程
 
+output-panel/                【feature/output-panel】输出通道显示（只读）
+  zh-output.cs               参数判机型 + 官网 45 种机架框架图 + 16 路输出量 + 运转动图（v1.0）
+  一键部署zh-output插件.bat   本机部署（自提权 + 拷贝 + 校验 + 自动重启 MP）
+  README.md                   机型判定、框架图数据来源、输出源与排查
+
 docs/                         文档与参考资料
   *.html                      调试指导手册、发动机说明书、参数详解
   *.pdf                       官方技术说明书 / 尺寸图 / ZK 通讯协议
@@ -120,9 +127,10 @@ C:\Program Files (x86)\Mission Planner\plugins\
   脚本会拷贝、打印实际字节数并询问是否自动重启 MP。
 - `can-esc/zh-esc.cs`：双击运行 `can-esc/一键部署zh-esc插件.bat`（右键以管理员身份运行）。
 - `notch-panel/zh-notch.cs`：直接点开 `notch-panel/一键部署zh-notch插件.bat`，脚本会自动提权（UAC 点「是」），只拷这一个 `.cs` 并打印源/目标字节数、自动重启 MP。
+- `output-panel/zh-output.cs`：直接点开 `output-panel/一键部署zh-output插件.bat`，同样自动提权、只拷一个 `.cs`、打印源/目标字节数、自动重启 MP。
 - `ecu-panel/zh-ecu.cs`、`mp-cn/*.cs`、`serial-monitor/zh-serial.cs`：同样复制到上述目录后重启 MP。
 
-验证入口：MP「飞行数据」页工具栏 →「玄云ECU」「飞控网口」「遥测通信监听」「CAN电调」「谐波滤波」五个勾选框。
+验证入口：MP「飞行数据」页工具栏 →「玄云ECU」「飞控网口」「遥测通信监听」「CAN电调」「谐波滤波」「输出通道」六个勾选框。
 
 注意：`.cs` 插件由 MP 启动时用 Roslyn 现场编译，**编译失败不会报错，只会静默不加载**。
 排查时看 `zh-diag.cs` 导出的 `C:\ProgramData\Mission Planner\zh_plugin_errors.txt`（含 Roslyn 报错原文）。
@@ -143,6 +151,7 @@ C:\Program Files (x86)\Mission Planner\plugins\
 | 日期 | 项目 | 版本 | 说明 |
 |---|---|---|---|
 | 2026-12-11 | 谐波滤波调试 | v1.8 | 按 MP 动作按钮区截图取色重做 UI：所有按钮 = 黄绿渐变实心块 + 深绿边 + 黑字（一眼可辨），输入框/未选中页签 = MP 深灰块；弃用系统 TabControl 页签条，改自绘按钮栏 + 4 个普通 Panel 用 Visible 切换 |
+| 2026-12-11 | 输出通道显示 | v1.0 | 新模块：参数判定机型 + 解析 ArduPilot 官网 45 个电机顺序图 SVG 生成框架图 + 固定翼/飞翼/V尾轮廓 + 16 路输出 PWM/百分比 + 螺旋桨旋转/舵面偏转/油门推力条动图 |
 | 2026-12-11 | 谐波滤波调试 | v1.7 | 按用户反馈「和 MP 保持一致」收敛配色：删掉全部自定义灰阶与边框，所有控件底色 = MP 主窗口 BackColor，按钮零边框只靠文字色/字重分主次；页签 FillToRight + 末尾补画防白条，常驻校正 TabPage/Label 底色；状态行改单行 + 悬停全文；面板缩放加主窗口尺寸上限，修「下方显示不全」 |
 | 2026-12-10 | 谐波滤波调试 | v1.6 | UI 风格重做：Fluent 2 surface/stroke/accent + Ant Design 按钮四层级（主/次/文本/危险），输入框与按钮不再同色；明暗主题 token 全套切换，200ms 常驻校正；FFT 动态参数区不再固定白底 |
 | 2026-12-10 | 谐波滤波调试 | v1.0 | 新模块：振动监视（VIBRATION 241，三轴 60s 曲线）+ ECU 转速算基频 + INS_HNTCH_*/INS_NOTCH_*/低通/FFT 读写；参数存在性检查与位掩码防误删 |
