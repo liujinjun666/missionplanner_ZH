@@ -1,4 +1,4 @@
-// zh-notch.cs —— 谐波滤波器调试控件 v1.7
+// zh-notch.cs —— 谐波滤波器调试控件 v1.8
 //
 // 用途：ArduPilot 谐波陷波滤波器（INS_HNTCH_*）+ 静态陷波（INS_NOTCH_*）配置，
 //       以及 IMU 振动实时监视（MAVLink VIBRATION 241）。
@@ -22,17 +22,18 @@
 //
 // 写操作有风险：写错滤波器参数会影响姿态控制，写入前有二次确认。
 //
-// UI（v1.7）：底色 / 边框一律跟随 MP 主题，不再自定义灰阶。
-//   themeBg = MP 主窗口 BackColor；所有控件（按钮 / 输入框 / 卡片 / 曲线 / 页签 / TabPage）同底色，
-//   按钮不画任何自定义边框（BorderSize=0），只靠文字颜色分主次：
-//   主操作=蓝色加粗、可点辅助=蓝字、普通=主题前景、危险=红字、禁用=灰字。
-//   页签铺满整行（FillToRight）避免系统把空白条画成白色；ApplyTheme() 每 200ms 常驻校正，
-//   连 TabPage 和 Label 的 BackColor 一起刷，防止 MP 深色主题回刷出白块。
-//   状态行固定单行 + AutoEllipsis，完整文本放悬停提示，不再撑破面板底部。
+// UI（v1.8）：照抄 MP 原生控件配色（取自 MP 深色主题「动作按钮区」截图）。
+//   按钮 = 黄绿渐变实心块（#C9E08E → #96C223）+ 深绿边框 #405704 + 黑字，
+//   和 MP 的「执行动作 / 设定航点 / 解锁锁定」一致，一眼能认出是按钮。
+//   输入框 / 未选中页签 = MP 深灰块 #434445 + 白字；标签 / 卡片 / 曲线 = 主窗口底色。
+//   弃用系统 TabControl 页签条（深色主题下固定画成白底黑字，自绘也盖不住），
+//   改为自绘按钮栏 + 4 个普通 Panel 页面，切换靠 Visible。
+//   状态行固定单行 + AutoEllipsis，全文放悬停提示；缩放按主窗口客户区夹尺寸。
 // =========================================================================
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Reflection;
 using System.Text;
 using System.Windows.Forms;
@@ -43,7 +44,7 @@ namespace ZhNotch
     public class ZhNotchPlugin : MissionPlanner.Plugin.Plugin
     {
         public override string Name { get { return "ZhNotch"; } }
-        public override string Version { get { return "1.7"; } }
+        public override string Version { get { return "1.8"; } }
         public override string Author { get { return "local"; } }
 
         const int PW = 470;
@@ -444,18 +445,43 @@ namespace ZhNotch
         void OnMouseUp(object sender, MouseEventArgs e) { dragging = false; }
 
         // ───────── 主题 ─────────
-        // 控件角色：靠文字颜色分主次，底色 / 边框一律跟 MP，不再自定义灰阶
+        // MP 原生配色（取自 MP 深色主题「动作按钮区」截图，不是自造色）
+        static readonly Color MP_BTN_TOP  = Color.FromArgb(201, 224, 142);  // 按钮渐变浅端
+        static readonly Color MP_BTN_BOT  = Color.FromArgb(150, 194, 35);   // 按钮渐变深端
+        static readonly Color MP_BTN_EDGE = Color.FromArgb(64, 87, 4);      // 按钮深绿边框
+        static readonly Color MP_BTN_TEXT = Color.FromArgb(20, 24, 10);     // 按钮近黑字
+        static readonly Color MP_FIELD    = Color.FromArgb(67, 68, 69);     // 输入框 / 未选中页签
+        static readonly Color MP_BTN_OFF  = Color.FromArgb(88, 90, 86);     // 禁用按钮
+
         enum UiRole { Card, Primary, Default, Subtle, Danger, Input, Check }
 
         Color themeBg = Color.White, themeFore = Color.Black, themeSub = Color.FromArgb(90, 90, 90);
-        Color uiAccent, uiDangerText;   // 只保留两个强调色，其余全用 themeBg / themeFore
+        Color uiAccent, uiDangerText;
         static readonly Font FONT_BTN = new Font("微软雅黑", 9f);
         static readonly Font FONT_BTN_PRIMARY = new Font("微软雅黑", 9f, FontStyle.Bold);
+        static Bitmap mpBtnBg;      // 所有按钮共享一张 1×32 垂直渐变图，避免逐控件重建
 
         readonly Dictionary<Control, bool> foreMap = new Dictionary<Control, bool>();   // true=次要色
         readonly Dictionary<Control, Color> overrides = new Dictionary<Control, Color>();
         readonly Dictionary<Control, UiRole> roleMap = new Dictionary<Control, UiRole>();
         ToolTip tipStatus;
+
+        // 1×32 垂直渐变图，Button.BackgroundImage 拉伸到按钮尺寸即 MP 风格
+        static Bitmap MpBtnBg()
+        {
+            if (mpBtnBg != null) return mpBtnBg;
+            Bitmap bmp = new Bitmap(1, 32);
+            try
+            {
+                using (Graphics g = Graphics.FromImage(bmp))
+                using (LinearGradientBrush br = new LinearGradientBrush(
+                    new Rectangle(0, 0, 1, 32), MP_BTN_TOP, MP_BTN_BOT, LinearGradientMode.Vertical))
+                    g.FillRectangle(br, 0, 0, 1, 32);
+            }
+            catch { }
+            mpBtnBg = bmp;
+            return bmp;
+        }
 
         void ComputeTheme()
         {
@@ -513,9 +539,9 @@ namespace ZhNotch
             StyleControl(c, role);
         }
 
-        // 按角色刷新控件。底色一律 = MP 主窗口底色，按钮不画任何自定义边框，
-        // 只靠「文字颜色 + 字重」分主次；输入框靠系统原生细边区分。
-        // MP 深色主题会周期性回刷子控件，由 200ms Timer 常驻校正。
+        // 按 MP 原生控件样式刷新：按钮 = 黄绿渐变实心块 + 深绿边 + 黑字；
+        // 输入框 = 深灰块 + 白字；标签 / 卡片 / 曲线 = 主窗口底色。
+        // MP 会周期性回刷子控件，由 200ms Timer 常驻校正。
         void StyleControl(Control c, UiRole role)
         {
             if (c == null || c.IsDisposed) return;
@@ -525,27 +551,32 @@ namespace ZhNotch
                 if (b != null)
                 {
                     b.FlatStyle = FlatStyle.Flat;
-                    b.FlatAppearance.BorderSize = 0;        // 不画自定义边框，跟 MP 一致
-                    b.BackColor = themeBg;
-                    if (!b.Enabled) { b.Font = FONT_BTN; b.ForeColor = themeSub; return; }
-                    switch (role)
+                    b.FlatAppearance.BorderSize = 1;
+                    b.FlatAppearance.BorderColor = MP_BTN_EDGE;
+                    b.Font = (role == UiRole.Primary) ? FONT_BTN_PRIMARY : FONT_BTN;
+                    b.ForeColor = MP_BTN_TEXT;
+                    if (!b.Enabled)
                     {
-                        case UiRole.Primary:                 // 主操作：蓝色加粗，全面板唯一
-                            b.Font = FONT_BTN_PRIMARY;
-                            b.ForeColor = uiAccent;
-                            break;
-                        case UiRole.Danger:                  // 危险操作：红字
-                            b.Font = FONT_BTN;
-                            b.ForeColor = uiDangerText;
-                            break;
-                        case UiRole.Subtle:                  // 可点辅助：蓝字
-                            b.Font = FONT_BTN;
-                            b.ForeColor = uiAccent;
-                            break;
-                        default:                             // 普通次按钮：主题前景
-                            b.Font = FONT_BTN;
-                            b.ForeColor = themeFore;
-                            break;
+                        b.BackgroundImage = null;
+                        b.BackColor = MP_BTN_OFF;
+                        b.ForeColor = themeSub;
+                        return;
+                    }
+                    // 未选中页签：MP 深灰块 + 白字；其余所有按钮：黄绿渐变块
+                    string tag = b.Tag as string;
+                    if (tag == "tabidle")
+                    {
+                        b.BackgroundImage = null;
+                        b.BackColor = MP_FIELD;
+                        b.ForeColor = themeFore;
+                        b.FlatAppearance.BorderColor = ControlPaint.Light(MP_FIELD);
+                    }
+                    else
+                    {
+                        Bitmap bg = MpBtnBg();
+                        if (!object.ReferenceEquals(b.BackgroundImage, bg)) b.BackgroundImage = bg;
+                        b.BackgroundImageLayout = ImageLayout.Stretch;
+                        b.BackColor = MP_BTN_BOT;   // 渐变图未覆盖时的兜底
                     }
                     return;
                 }
@@ -554,7 +585,7 @@ namespace ZhNotch
                 if (cb != null)
                 {
                     cb.FlatStyle = FlatStyle.Flat;
-                    cb.BackColor = themeBg;
+                    cb.BackColor = MP_FIELD;
                     cb.ForeColor = themeFore;
                     return;
                 }
@@ -562,12 +593,12 @@ namespace ZhNotch
                 NumericUpDown n = c as NumericUpDown;
                 if (n != null)
                 {
-                    n.BorderStyle = BorderStyle.FixedSingle;   // 系统原生细边，MP 输入框也是这样
-                    n.BackColor = themeBg;
+                    n.BorderStyle = BorderStyle.FixedSingle;
+                    n.BackColor = MP_FIELD;
                     n.ForeColor = themeFore;
                     foreach (Control sub in n.Controls)        // 内部 TextBox 有时不跟随
                     {
-                        sub.BackColor = themeBg;
+                        sub.BackColor = MP_FIELD;
                         sub.ForeColor = themeFore;
                     }
                     return;
@@ -582,7 +613,7 @@ namespace ZhNotch
                 }
 
                 Panel card = c as Panel;
-                if (card != null) card.BackColor = themeBg;    // 卡片同底色，不再单独造一块灰
+                if (card != null) card.BackColor = themeBg;
             }
             catch { }
         }
@@ -601,17 +632,12 @@ namespace ZhNotch
                 chart.SetSurface(themeBg);
                 chart.SetDark(dk);
             }
-            if (tabs != null && !tabs.IsDisposed)
-            {
-                tabs.BackColor = themeBg;
-                foreach (TabPage tp in tabs.TabPages)   // TabPage 会被 MP 回刷成系统白，常驻校正
-                {
-                    if (tp == null) continue;
-                    tp.BackColor = themeBg;
-                    tp.ForeColor = themeFore;
-                }
-                tabs.Invalidate();
-            }
+            if (tabBar != null && !tabBar.IsDisposed) tabBar.BackColor = themeBg;
+            if (pageHost != null && !pageHost.IsDisposed) pageHost.BackColor = themeBg;
+            if (pages != null)
+                foreach (Panel pg in pages)
+                    if (pg != null && !pg.IsDisposed) { pg.BackColor = themeBg; pg.ForeColor = themeFore; }
+            StyleTabButtons();
             if (grip != null && !grip.IsDisposed) grip.BackColor = ControlPaint.Light(themeBg);
             if (fftHost != null && !fftHost.IsDisposed) fftHost.BackColor = themeBg;
 
@@ -776,8 +802,12 @@ namespace ZhNotch
         NumericUpDown numNotchFreq, numNotchBw, numNotchAtt;
         NumericUpDown numManualRpm;
         NumericUpDown numLogMask, numLogOpt, numRawOpt;
-        TabControl tabs;
-        TabPage pgHntch, pgFft, pgNotch, pgLog;
+        Panel tabBar, pageHost;
+        Panel pgHntch, pgFft, pgNotch, pgLog;
+        Panel[] pages;
+        Button[] tabBtns;
+        int curPage = 0;
+        const int TABBAR_H = 30;
         Label lblSumH, lblSumF, lblSumN, lblSumL;
         Panel sumCardH, sumCardF, sumCardN, sumCardL;
         Button btnClose;
@@ -836,7 +866,7 @@ namespace ZhNotch
 
             int y = 8;
             Label title = new Label();
-            title.Text = "谐波滤波调试 v1.7";
+            title.Text = "谐波滤波调试 v1.8";
             title.Font = new Font("微软雅黑", 10f, FontStyle.Bold);
             title.AutoSize = true;
             title.Location = new Point(10, y);
@@ -872,26 +902,42 @@ namespace ZhNotch
             p.Controls.Add(chart);
             y += 78;
 
-            // ---- 四个分页 ----
-            tabs = new TabControl();
-            tabs.Font = new Font("微软雅黑", 9f);
-            tabs.Location = new Point(6, y);
-            tabs.DrawMode = TabDrawMode.OwnerDrawFixed;   // 系统默认浅色页签在深色面板上很突兀
-            tabs.SizeMode = TabSizeMode.FillToRight;      // 铺满整行：系统页签条空白不再露白
-            tabs.DrawItem += DrawTabItem;
-            tabs.BackColor = themeBg;
-            p.Controls.Add(tabs);
+            // ---- 页签栏：MP 按钮风格。系统 TabControl 页签条在深色主题下固定白底黑字，弃用 ----
+            tabBar = new Panel();
+            tabBar.Location = new Point(6, y);
+            tabBar.Size = new Size(PW - 12, TABBAR_H);
+            tabBar.BackColor = themeBg;
+            p.Controls.Add(tabBar);
+            SetRole(tabBar, UiRole.Card);
+
+            string[] tabNames = new string[] { "谐波滤波设置", "FFT 设置", "静态滤波设置", "日志分析参数" };
+            tabBtns = new Button[tabNames.Length];
+            int bw = (PW - 12) / tabNames.Length;
+            for (int i = 0; i < tabNames.Length; i++)
+            {
+                int idx = i;
+                tabBtns[i] = MakeButton(tabBar, tabNames[i], i * bw, 1, bw - 2, TABBAR_H - 3,
+                    delegate { SelectPage(idx); }, UiRole.Default);
+            }
+
+            pageHost = new Panel();
+            pageHost.Location = new Point(6, y + TABBAR_H);
+            pageHost.BackColor = themeBg;
+            p.Controls.Add(pageHost);
+            SetRole(pageHost, UiRole.Card);
 
             pgHntch = MakePage("谐波滤波设置");
             pgFft = MakePage("FFT 设置");
             pgNotch = MakePage("静态滤波设置");
             pgLog = MakePage("日志分析参数");
+            pages = new Panel[] { pgHntch, pgFft, pgNotch, pgLog };
 
             BuildHntchPage(pgHntch);
             BuildFftPage(pgFft);
             BuildNotchPage(pgNotch);
             BuildLogPage(pgLog);
             BuildFftRows();
+            SelectPage(0);
 
             // ---- 底部：四页共用的读取/写入、状态行、右下角缩放把手 ----
             int availH = 760;
@@ -903,7 +949,7 @@ namespace ZhNotch
             catch { }
             int tabsH = Math.Min(300, availH - y - 76);   // 默认紧凑：高 300，不再占满主窗口
             if (tabsH < 220) tabsH = 220;
-            tabs.Size = new Size(PW - 12, tabsH);
+            pageHost.Size = new Size(PW - 12, tabsH - TABBAR_H);
 
             int fy = y + tabsH + 4;
             btnRead = MakeButton(p, "读取参数", 10, fy, 100, 28, delegate { LoadParams(); }, UiRole.Default);
@@ -950,12 +996,28 @@ namespace ZhNotch
 
         void RelayoutPanel()
         {
-            if (panel == null || panel.IsDisposed || tabs == null || tabs.IsDisposed) return;
+            if (panel == null || panel.IsDisposed || pageHost == null || pageHost.IsDisposed) return;
             int w = panel.ClientSize.Width;
             int h = panel.ClientSize.Height;
             int th = h - HEAD_H - FOOT_H;
             if (th < 120) th = 120;
-            tabs.Size = new Size(w - 12, th);
+            if (tabBar != null && !tabBar.IsDisposed)
+            {
+                tabBar.Location = new Point(6, HEAD_H);
+                tabBar.Size = new Size(w - 12, TABBAR_H);
+                if (tabBtns != null)
+                {
+                    int bw = (w - 12) / tabBtns.Length;
+                    for (int k = 0; k < tabBtns.Length; k++)
+                        if (tabBtns[k] != null && !tabBtns[k].IsDisposed)
+                        {
+                            tabBtns[k].Location = new Point(k * bw, 1);
+                            tabBtns[k].Size = new Size(bw - 2, TABBAR_H - 3);
+                        }
+                }
+            }
+            pageHost.Location = new Point(6, HEAD_H + TABBAR_H);
+            pageHost.Size = new Size(w - 12, Math.Max(60, th - TABBAR_H));
             int fy = HEAD_H + th + 4;
             if (btnRead != null && !btnRead.IsDisposed) btnRead.Location = new Point(10, fy);
             if (btnWrite != null && !btnWrite.IsDisposed) btnWrite.Location = new Point(118, fy);
@@ -1003,43 +1065,38 @@ namespace ZhNotch
         void OnGripUp(object sender, MouseEventArgs e) { resizing = false; }
 
 
-        void DrawTabItem(object sender, DrawItemEventArgs e)
+        Panel MakePage(string text)
         {
-            try
-            {
-                if (e.Index < 0 || e.Index >= tabs.TabPages.Count) return;
-                bool sel = (e.Index == tabs.SelectedIndex);
-                using (SolidBrush br = new SolidBrush(themeBg))
-                    e.Graphics.FillRectangle(br, e.Bounds);
-                if (sel)
-                {
-                    using (SolidBrush br = new SolidBrush(uiAccent))
-                        e.Graphics.FillRectangle(br, e.Bounds.Left, e.Bounds.Bottom - 3, e.Bounds.Width, 3);
-                }
-                TextRenderer.DrawText(e.Graphics, tabs.TabPages[e.Index].Text, tabs.Font, e.Bounds,
-                    sel ? themeFore : themeSub,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-                // FillToRight 在单行页签上不一定生效，末尾补一层主题底色盖住系统画的白条
-                if (e.Index == tabs.TabPages.Count - 1)
-                {
-                    int rest = tabs.ClientSize.Width - e.Bounds.Right;
-                    if (rest > 0)
-                        using (SolidBrush br = new SolidBrush(themeBg))
-                            e.Graphics.FillRectangle(br, e.Bounds.Right, e.Bounds.Top, rest, e.Bounds.Height);
-                }
-            }
-            catch { }
-        }
-
-        TabPage MakePage(string text)
-        {
-            TabPage tp = new TabPage(text);
+            Panel tp = new Panel();
+            tp.Name = text;
             tp.BackColor = themeBg;
             tp.ForeColor = themeFore;
             tp.AutoScroll = true;
             tp.Padding = new Padding(2);
-            tabs.TabPages.Add(tp);
+            tp.Dock = DockStyle.Fill;
+            pageHost.Controls.Add(tp);
             return tp;
+        }
+
+        void SelectPage(int i)
+        {
+            if (pages == null || i < 0 || i >= pages.Length) return;
+            curPage = i;
+            for (int k = 0; k < pages.Length; k++)
+                if (pages[k] != null && !pages[k].IsDisposed) pages[k].Visible = (k == i);
+            StyleTabButtons();
+        }
+
+        void StyleTabButtons()
+        {
+            if (tabBtns == null) return;
+            for (int k = 0; k < tabBtns.Length; k++)
+            {
+                Button b = tabBtns[k];
+                if (b == null || b.IsDisposed) continue;
+                b.Tag = (k == curPage) ? "tabsel" : "tabidle";
+                StyleControl(b, UiRole.Default);
+            }
         }
 
         // 说明文字（小字灰），用于每页底部的提示
