@@ -541,7 +541,15 @@ namespace ZhDisplayCn
 
         public override bool Loaded()
         {
-            loopratehz = 4; // 4Hz：选择窗是模态对话框，打开后要尽快补译
+            loopratehz = 10; // 10Hz：新页面/新窗口出现后 100ms 内补译，避免先显示英文
+            // 启动时立即抢翻译一次，不等第一次 Loop
+            try
+            {
+                Control mf = Host.MainForm;
+                if (mf != null && !mf.IsDisposed)
+                    mf.BeginInvoke((Action)DoTranslate);
+            }
+            catch { }
             return true;
         }
 
@@ -588,6 +596,36 @@ namespace ZhDisplayCn
         {
             "ch3percent", "wpno", "wp_dist"
         });
+
+        // 只递归找一次「快速」页（tabQuick）并缓存；之后每轮只扫这几十个控件，不扫整棵主窗体树
+        Control quickRoot;
+
+        static Control FindByName(Control c, string name)
+        {
+            if (c == null) return null;
+            if (c.Name == name) return c;
+            foreach (Control ch in c.Controls)
+            {
+                Control r = FindByName(ch, name);
+                if (r != null) return r;
+            }
+            return null;
+        }
+
+        void TranslateQuick()
+        {
+            try
+            {
+                Control mf = Host.MainForm;
+                if (mf == null || mf.IsDisposed) return;
+                if (quickRoot == null || quickRoot.IsDisposed)
+                    quickRoot = FindByName(mf, "tabQuick");
+                if (quickRoot != null) { TranslateQuickViews(quickRoot); return; }
+                // 页面还没建好时低频全树兜底，避免 10Hz 扫整棵控件树
+                if ((_tick % 10) == 0) TranslateQuickViews(mf);
+            }
+            catch { }
+        }
 
         static void TranslateQuickViews(Control c)
         {
@@ -724,17 +762,9 @@ namespace ZhDisplayCn
         }
 
         // quick=false 时只做轻量的选择窗检查；递归扫主窗体控件树每 5 次 Loop 才做一次
-        void DoTranslate(bool quick)
+        void DoTranslate()
         {
-            if (quick)
-            {
-                try
-                {
-                    Control mf = Host.MainForm;
-                    if (mf != null && !mf.IsDisposed) TranslateQuickViews(mf);
-                }
-                catch { }
-            }
+            TranslateQuick();
             try
             {
                 FormCollection forms = Application.OpenForms;
@@ -754,11 +784,10 @@ namespace ZhDisplayCn
             try
             {
                 _tick++;
-                bool quick = (_tick % 5) == 0;
                 Control mf = Host.MainForm;
                 if (mf == null || mf.IsDisposed) return true;
-                if (mf.InvokeRequired) mf.BeginInvoke((Action)delegate { DoTranslate(quick); });
-                else DoTranslate(quick);
+                if (mf.InvokeRequired) mf.BeginInvoke((Action)DoTranslate);
+                else DoTranslate();
             }
             catch { }
             return true;
