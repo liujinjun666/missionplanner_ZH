@@ -1309,7 +1309,7 @@ namespace ZhOutput
                         for (int k = 0; k < 2; k++)
                         {
                             float st = 10f + k * 180f;
-                            float sw = 130f;
+                            float sw = 168f;
                             g.DrawArc(arcPen, x - r, y - r, r * 2f, r * 2f, st, sw);
                             // CW 尖在弧末端（顺时针），CCW 尖在弧起点（逆时针）
                             float aa = dir > 0 ? st + sw : st;
