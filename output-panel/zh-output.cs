@@ -1300,10 +1300,24 @@ namespace ZhOutput
                     if (n.Kind != 0) continue;
                     float x = cx + n.X * R * 0.73f, y = cy + n.Y * R * 0.73f;
                     Color dc = n.Dir > 0 ? C_HUB : (n.Dir < 0 ? C_CCW : C_NYT);
-                    using (Pen dp = new Pen(dc, 6f))
+                    // 虚框改为沿圆周排列的小箭头，尖端指向旋转方向（CW 顺 / CCW 逆）
+                    float dir = n.Dir >= 0 ? 1f : -1f;
+                    using (SolidBrush ab = new SolidBrush(dc))
                     {
-                        dp.DashStyle = DashStyle.Dot;
-                        g.DrawEllipse(dp, x - r, y - r, r * 2f, r * 2f);
+                        for (int a = 0; a < 360; a += 30)
+                        {
+                            float rad = a * 3.14159265f / 180f;
+                            float ca = (float)Math.Cos(rad), sa = (float)Math.Sin(rad);
+                            float tx = dir * -sa, ty = dir * ca;
+                            float nx = -ty, ny = tx;
+                            float px = x + r * ca, py = y + r * sa;
+                            float L = r * 0.22f, Wd = r * 0.10f;
+                            PointF[] tri = {
+                                new PointF(px + tx * L * 0.6f, py + ty * L * 0.6f),
+                                new PointF(px - tx * L * 0.4f + nx * Wd, py - ty * L * 0.4f + ny * Wd),
+                                new PointF(px - tx * L * 0.4f - nx * Wd, py - ty * L * 0.4f - ny * Wd) };
+                            g.FillPolygon(ab, tri);
+                        }
                     }
                     using (SolidBrush hb = new SolidBrush(C_HUB))
                         g.FillEllipse(hb, x - r * 0.20f, y - r * 0.20f, r * 0.40f, r * 0.40f);
