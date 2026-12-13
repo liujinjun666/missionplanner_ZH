@@ -1303,6 +1303,7 @@ namespace ZhOutput
                     // 虚框改为带尾巴的细小箭头（细线尾 + 小箭头尖），沿圆周每 18° 一个按旋转方向排列
                     float dir = n.Dir >= 0 ? 1f : -1f;
                     using (Pen ap = new Pen(dc, 4f))
+                    using (SolidBrush ab = new SolidBrush(dc))
                     {
                         for (int a = 0; a < 360; a += 18)
                         {
@@ -1311,14 +1312,15 @@ namespace ZhOutput
                             float tx = dir * -sa, ty = dir * ca;
                             float nx = -ty, ny = tx;
                             float px = x + r * ca, py = y + r * sa;
-                            float L = r * 0.28f, Wd = r * 0.055f;
+                            float L = r * 0.28f, Wd = r * 0.10f;
                             float bx = px - tx * L * 0.5f, by = py - ty * L * 0.5f;
                             float tipX = px + tx * L * 0.5f, tipY = py + ty * L * 0.5f;
-                            g.DrawLine(ap, bx, by, tipX, tipY);
-                            g.DrawLine(ap, tipX, tipY,
-                                tipX - tx * L * 0.22f + nx * Wd, tipY - ty * L * 0.22f + ny * Wd);
-                            g.DrawLine(ap, tipX, tipY,
-                                tipX - tx * L * 0.22f - nx * Wd, tipY - ty * L * 0.22f - ny * Wd);
+                            g.DrawLine(ap, bx, by, tipX - tx * L * 0.30f, tipY - ty * L * 0.30f);
+                            PointF[] tri = {
+                                new PointF(tipX, tipY),
+                                new PointF(tipX - tx * L * 0.34f + nx * Wd, tipY - ty * L * 0.34f + ny * Wd),
+                                new PointF(tipX - tx * L * 0.34f - nx * Wd, tipY - ty * L * 0.34f - ny * Wd) };
+                            g.FillPolygon(ab, tri);
                         }
                     }
                     using (SolidBrush hb = new SolidBrush(C_HUB))
