@@ -1300,11 +1300,11 @@ namespace ZhOutput
                     if (n.Kind != 0) continue;
                     float x = cx + n.X * R * 0.73f, y = cy + n.Y * R * 0.73f;
                     Color dc = n.Dir > 0 ? C_HUB : (n.Dir < 0 ? C_CCW : C_NYT);
-                    // 虚框改为带尾巴的细小箭头（细线尾 + 小箭头尖），沿圆周每 20° 一个按旋转方向排列
+                    // 虚框改为带尾巴的细小箭头（细线尾 + 小箭头尖），沿圆周每 18° 一个按旋转方向排列
                     float dir = n.Dir >= 0 ? 1f : -1f;
-                    using (Pen ap = new Pen(dc, 3f))
+                    using (Pen ap = new Pen(dc, 4f))
                     {
-                        for (int a = 0; a < 360; a += 20)
+                        for (int a = 0; a < 360; a += 18)
                         {
                             float rad = a * 3.14159265f / 180f;
                             float ca = (float)Math.Cos(rad), sa = (float)Math.Sin(rad);
