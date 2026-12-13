@@ -869,8 +869,8 @@ namespace ZhOutput
                 case 16: case 17: case 86: case 87:
                 case 77: case 78:
                     x = sx * 0.82f; y = 0.10f; break;      // 主翼后缘小方块（机臂外侧）
-                case 19: case 79: x = -0.24f; y = 0.90f; break;  // 平尾下方，标签不压图形
-                case 21: case 80: x = 0.24f; y = 0.90f; break;
+                case 19: case 79: x = -0.24f; y = 0.92f; break;  // 平尾下方，标签不压图形
+                case 21: case 80: x = 0.24f; y = 0.92f; break;
                 case 26: x = 0f; y = -0.60f; break;
                 case 29: x = 0f; y = 0.30f; break;
                 case 41: case 75: case 76: x = sx * 0.32f; y = -QP_ARM_Y; break;
@@ -1313,8 +1313,8 @@ namespace ZhOutput
                     }
                     // 平尾：在两条纵向机臂之间、后排电机下方
                     PointF[] tail = {
-                        new PointF(cx + s * RX * 0.03f, cy + RY * 0.72f),
-                        new PointF(cx + s * RX * 0.35f, cy + RY * 0.72f),
+                        new PointF(cx + s * RX * 0.03f, cy + RY * 0.78f),
+                        new PointF(cx + s * RX * 0.35f, cy + RY * 0.78f),
                         new PointF(cx + s * RX * 0.35f, cy + RY * 0.86f),
                         new PointF(cx + s * RX * 0.03f, cy + RY * 0.86f) };
                     g.FillPolygon(body, tail);
@@ -1322,15 +1322,15 @@ namespace ZhOutput
                     for (int k = 0; k < 2; k++)
                     {
                         float bx = cx + s * RX * (0.10f + k * 0.14f);
-                        float bw = RX * 0.08f, bh = RY * 0.07f;
+                        float bw = RX * 0.08f, bh = RY * 0.05f;
                         using (SolidBrush sb = new SolidBrush(Color.FromArgb(120, C_SERVO.R, C_SERVO.G, C_SERVO.B)))
-                            g.FillRectangle(sb, bx - bw * 0.5f, cy + RY * 0.78f, bw, bh);
-                        g.DrawRectangle(edge, bx - bw * 0.5f, cy + RY * 0.78f, bw, bh);
+                            g.FillRectangle(sb, bx - bw * 0.5f, cy + RY * 0.80f, bw, bh);
+                        g.DrawRectangle(edge, bx - bw * 0.5f, cy + RY * 0.80f, bw, bh);
                     }
                     // 纵向机臂：前排电机 -> 后排电机，再细线延伸到平尾
                     float ax = cx + s * RX * QP_ARM_X;
                     g.DrawLine(arm, ax, cy - RY * QP_ARM_Y, ax, cy + RY * QP_ARM_Y);
-                    g.DrawLine(link, ax, cy + RY * QP_ARM_Y, ax, cy + RY * 0.82f);
+                    g.DrawLine(link, ax, cy + RY * QP_ARM_Y, ax, cy + RY * 0.83f);
                 }
                 // 机身椭圆最后画，压在机翼横梁上；左右电机间距的中点就是机身中轴
                 g.FillEllipse(body, cx - RX * 0.08f, cy - RY * 0.80f, RX * 0.16f, RY * 0.80f);
@@ -1358,8 +1358,9 @@ namespace ZhOutput
                 g.DrawEllipse(p, x - r, y - r, r * 2f, r * 2f);
             }
             float ang = (spin[n.Ch] * (n.Dir >= 0 ? 1f : -1f) * 57.3f + n.Num * 40f) % 360f;
+            // CCW 蓝、CW 绿、NYT 紫；未解锁变暗
             DrawBlade(g, x, y, r, ang,
-                Color.FromArgb(alive ? 230 : 60, C_PROP.R, C_PROP.G, C_PROP.B));
+                Color.FromArgb(alive ? 220 : 60, dirC.R, dirC.G, dirC.B));
             using (SolidBrush br = new SolidBrush(C_HUB))
                 g.FillEllipse(br, x - r * 0.20f, y - r * 0.20f, r * 0.40f, r * 0.40f);
             Text(g, n.Num.ToString(), FONT_TINY, MP_BTN_TEXT, x, y - 6f, true);
@@ -1369,31 +1370,14 @@ namespace ZhOutput
         }
 
         // 两片柳叶形螺旋桨，随输出旋转；未解锁时静止变暗
+        // 第一版螺旋桨造型：两片细长椭圆，整体落在电机虚线圈内，随输出旋转
         void DrawBlade(Graphics g, float x, float y, float r, float ang, Color c)
         {
             System.Drawing.Drawing2D.GraphicsState st = g.Save();
             g.TranslateTransform(x, y);
             g.RotateTransform(ang);
             using (SolidBrush br = new SolidBrush(c))
-            using (GraphicsPath bp = new GraphicsPath())
-            {
-                for (int k = 0; k < 2; k++)
-                {
-                    bp.Reset();
-                    bp.AddBezier(0f, -r * 0.055f, r * 0.55f, -r * 0.11f,
-                        r * 0.95f, -r * 0.06f, r * 1.25f, 0f);
-                    bp.AddBezier(r * 1.25f, 0f, r * 0.95f, r * 0.045f,
-                        r * 0.55f, r * 0.075f, 0f, r * 0.055f);
-                    bp.CloseFigure();
-                    g.FillPath(br, bp);
-                    g.RotateTransform(180f);
-                }
-            }
-            // 桨毂：深色小圆 + 亮边
-            using (SolidBrush hubBr = new SolidBrush(Color.FromArgb(36, 55, 70)))
-                g.FillEllipse(hubBr, -r * 0.16f, -r * 0.16f, r * 0.32f, r * 0.32f);
-            using (Pen hubPen = new Pen(c, 1.2f))
-                g.DrawEllipse(hubPen, -r * 0.16f, -r * 0.16f, r * 0.32f, r * 0.32f);
+                g.FillEllipse(br, -r * 0.86f, -r * 0.11f, r * 1.72f, r * 0.22f);
             g.Restore(st);
         }
 
@@ -1411,8 +1395,9 @@ namespace ZhOutput
             }
             // 运转动图：黄色旋转弧随输出量转动（参考图的桨叶同心弧）
             float ang = (spin[n.Ch] * (n.Dir >= 0 ? 1f : -1f) * 57.3f + n.Num * 40f) % 360f;
+            // CCW 蓝、CW 绿、NYT 紫；未解锁变暗
             DrawBlade(g, x, y, r, ang,
-                Color.FromArgb(alive ? 230 : 60, C_PROP.R, C_PROP.G, C_PROP.B));
+                Color.FromArgb(alive ? 220 : 60, dirC.R, dirC.G, dirC.B));
             // 中心绿块 + 官网电机编号
             using (SolidBrush br = new SolidBrush(C_HUB))
                 g.FillEllipse(br, x - r * 0.20f, y - r * 0.20f, r * 0.40f, r * 0.40f);
@@ -1456,8 +1441,8 @@ namespace ZhOutput
             float ang = (spin[n.Ch] * 57.3f + n.Ch * 30f) % 360f;
             using (SolidBrush br = new SolidBrush(Color.FromArgb(46, C_BODY.R, C_BODY.G, C_BODY.B)))
                 g.FillEllipse(br, x - r, y - r, r * 2f, r * 2f);
-            DrawBlade(g, x, y, r * 1.15f, ang,
-                Color.FromArgb(alive ? 230 : 60, C_PROP.R, C_PROP.G, C_PROP.B));
+            DrawBlade(g, x, y, r, ang,
+                Color.FromArgb(alive ? 220 : 60, C_PROP.R, C_PROP.G, C_PROP.B));
             using (SolidBrush hb = new SolidBrush(alive ? C_HUB : C_SERVO))
                 g.FillEllipse(hb, x - r * 0.24f, y - r * 0.24f, r * 0.48f, r * 0.48f);
             string s = "CH" + n.Ch + " " + n.Label + " "
