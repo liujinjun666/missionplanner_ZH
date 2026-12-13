@@ -375,40 +375,64 @@ namespace ZhDisplayCn
             }
         }
 
-        // 官方按英文描述宽度算列宽，中文变长后互相压叠；按文本估宽重排（列优先，同原逻辑）
-        // 不用 TextRenderer.MeasureText 逐控件量（500 次 GDI 调用会让 ShowDialog 卡住），改按字符估宽
+        // 文本估宽：中文/全角 1×字高，英数 0.55×字高，+20 给勾选框与边距
+        // 不用 TextRenderer.MeasureText 逐控件量（500 次 GDI 调用会让 ShowDialog 卡住）
+        static int EstWidth(string t, int h, int asciiW)
+        {
+            int w = 20;
+            for (int i = 0; i < t.Length; i++)
+                w += (t[i] > 0x2E80) ? h : asciiW;
+            return w;
+        }
+
+        // 每列独立列宽（原实现全表统一最宽列，短列留大片空白）：列优先分组，取能放下的最大列数
         static void RelayoutSelectForm(Form f, List<CheckBox> boxes)
         {
             if (f == null || boxes == null || boxes.Count == 0) return;
+            int n = boxes.Count;
             int h = (int)(f.Font.Size * 1.5f + 0.5f);
             if (h < 12) h = 12;
-            int maxW = 0;
-            foreach (CheckBox cb in boxes)
-            {
-                string t = cb.Text;
-                int w = 30;
-                for (int i = 0; i < t.Length; i++)
-                    w += (t[i] > 0x2E80) ? h : (int)(h * 0.60f);
-                if (w > maxW) maxW = w;
-            }
-            if (maxW < 120) maxW = 120;
+            int asciiW = (int)(h * 0.55f);
+            int[] ws = new int[n];
+            for (int i = 0; i < n; i++) ws[i] = EstWidth(boxes[i].Text, h, asciiW);
+
             int avail = f.ClientSize.Width - 12;
-            if (avail < maxW) avail = maxW;
-            int cols = avail / (maxW + 5);
-            if (cols < 1) cols = 1;
-            int rows = boxes.Count / cols + ((boxes.Count % cols == 0) ? 0 : 1);
-            int rowH = 20;
-            for (int i = 0; i < boxes.Count; i++)
+            int bestCols = 1, bestRows = n;
+            int[] bestW = null;
+            for (int c = 1; c <= n; c++)
+            {
+                int r = n / c + ((n % c == 0) ? 0 : 1);
+                int[] cw = new int[c];
+                int total = 0;
+                for (int j = 0; j < c; j++)
+                {
+                    int mx = 0;
+                    for (int k = j * r; k < n && k < (j + 1) * r; k++)
+                        if (ws[k] > mx) mx = ws[k];
+                    if (mx < 90) mx = 90;
+                    cw[j] = mx;
+                    total += mx + 4;
+                }
+                if (total <= avail || c == 1) { bestCols = c; bestRows = r; bestW = cw; }
+            }
+            if (bestW == null) { bestW = new int[1]; bestW[0] = avail; }
+
+            int[] colX = new int[bestCols];
+            int x = 4;
+            for (int j = 0; j < bestCols; j++) { colX[j] = x; x += bestW[j] + 4; }
+            int rowH = 17;
+            for (int i = 0; i < n; i++)
             {
                 CheckBox cb = boxes[i];
-                int col = i / rows;
-                int row = i % rows;
-                Size sz = new Size(maxW, rowH);
-                Point loc = new Point(5 + col * (maxW + 5), 2 + row * rowH);
+                int col = i / bestRows;
+                int row = i % bestRows;
+                if (col >= bestCols) col = bestCols - 1;
+                Size sz = new Size(bestW[col], rowH);
+                Point loc = new Point(colX[col], 2 + row * rowH);
                 if (cb.Size != sz) cb.Size = sz;
                 if (cb.Location != loc) cb.Location = loc;
             }
-            f.AutoScrollMinSize = new Size(cols * (maxW + 5) + 10, rows * rowH + 10);
+            f.AutoScrollMinSize = new Size(x + 4, bestRows * rowH + 10);
         }
 
         // Display This 选择窗：Name="select"，内含若干 CheckBox，Name = 原字段名，Text = 描述/字段名
@@ -453,14 +477,18 @@ namespace ZhDisplayCn
             catch { }
         }
 
-        void DoTranslate()
+        // quick=false 时只做轻量的选择窗检查；递归扫主窗体控件树每 5 次 Loop 才做一次
+        void DoTranslate(bool quick)
         {
-            try
+            if (quick)
             {
-                Control mf = Host.MainForm;
-                if (mf != null && !mf.IsDisposed) TranslateQuickViews(mf);
+                try
+                {
+                    Control mf = Host.MainForm;
+                    if (mf != null && !mf.IsDisposed) TranslateQuickViews(mf);
+                }
+                catch { }
             }
-            catch { }
             try
             {
                 FormCollection forms = Application.OpenForms;
@@ -473,14 +501,18 @@ namespace ZhDisplayCn
             catch { }
         }
 
+        int _tick;
+
         public override bool Loop()
         {
             try
             {
+                _tick++;
+                bool quick = (_tick % 5) == 0;
                 Control mf = Host.MainForm;
                 if (mf == null || mf.IsDisposed) return true;
-                if (mf.InvokeRequired) mf.BeginInvoke((Action)DoTranslate);
-                else DoTranslate();
+                if (mf.InvokeRequired) mf.BeginInvoke((Action)delegate { DoTranslate(quick); });
+                else DoTranslate(quick);
             }
             catch { }
             return true;
