@@ -190,6 +190,7 @@ namespace ZhOutput
         volatile ushort[] servoSnap = new ushort[17];
         volatile int pktCount;
         volatile int lastPktMs;             // volatile 只支持 int/引用等，DateTime/long 都不行（CS0677）
+        volatile bool armed;              // 飞控解锁状态：未解锁桨叶不转
 
         static FieldInfo[] Fields(object d)
         {
@@ -826,11 +827,11 @@ namespace ZhOutput
             else if (f == 74) { x = 0.62f; y = -0.86f; }
             else if (f == 81) { x = 0f; y = 0.52f; }
             else if (f == 30 || f == 67 || f == 69) { x = -0.62f; y = 0.52f; }
-            else { x = 0.30f; y = -0.86f; }
+            else { x = 0f; y = -0.86f; }
         }
 
         // ───────── 复合翼专用：参考用户给的 QuadPlane 平面布局图 ─────────
-        const float QP_ARM_X = 0.48f;   // 两条纵向机臂的横向位置（乘 RX）
+        const float QP_ARM_X = 0.40f;   // 两条纵向机臂的横向位置（乘 RX）
         const float QP_ARM_Y = 0.86f;   // 前后端电机的纵向位置（乘 RY）
 
         // 电机严格左右镜像、前后等高：1 右前 / 2 左后 / 3 左前 / 4 右后（与官网 QUAD X 象限一致）
@@ -867,13 +868,13 @@ namespace ZhOutput
                 case 4: case 24: case 25: case 2: case 3:
                 case 16: case 17: case 86: case 87:
                 case 77: case 78:
-                    x = sx * 0.78f; y = 0.16f; break;
-                case 19: case 79: x = -0.36f; y = 0.70f; break;
-                case 21: case 80: x = 0.36f; y = 0.70f; break;
+                    x = sx * 0.74f; y = 0.16f; break;
+                case 19: case 79: x = -0.26f; y = 0.62f; break;
+                case 21: case 80: x = 0.26f; y = 0.62f; break;
                 case 26: x = 0f; y = -0.72f; break;
                 case 29: x = 0f; y = 0.34f; break;
                 case 41: case 75: case 76: x = sx * 0.48f; y = -0.86f; break;
-                default: x = sx * 0.78f; y = 0.16f; break;
+                default: x = sx * 0.74f; y = 0.16f; break;
             }
         }
 
@@ -883,7 +884,17 @@ namespace ZhOutput
             else if (f == 74) { x = 0.30f; y = -0.30f; }
             else if (f == 81) { x = 0f; y = 0.40f; }
             else if (f == 30 || f == 67 || f == 69) { x = -0.26f; y = 0.40f; }
-            else { x = -0.34f; y = -0.44f; }
+            else { x = 0f; y = -0.86f; }
+        }
+
+        static bool IsWingSurface(int f)
+        {
+            switch (f)
+            {
+                case 4: case 24: case 25: case 2: case 3:
+                case 16: case 17: case 86: case 87: case 77: case 78: return true;
+                default: return false;
+            }
         }
 
         void BuildNodes()
@@ -964,6 +975,25 @@ namespace ZhOutput
                     others.Add("CH" + ch + " " + FuncName(f));
                 }
             }
+            // 参考布局：副翼/襟副翼等机翼舵面左右对称显示；只有单侧通道时补一个镜像节点
+            List<Node> mirror = new List<Node>();
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                Node n = nodes[i];
+                if (n.Kind != 1 || n.Ch == 0 || !IsWingSurface(n.Func)) continue;
+                bool has = false;
+                for (int j = 0; j < nodes.Count; j++)
+                    if (nodes[j].Kind == 1 && nodes[j].Func == n.Func
+                        && Math.Abs(nodes[j].X + n.X) < 0.02f) { has = true; break; }
+                if (!has)
+                {
+                    Node m = new Node();
+                    m.Ch = 0; m.Func = n.Func; m.Kind = 1; m.Num = 0;
+                    m.X = -n.X; m.Y = n.Y; m.Label = n.Label;
+                    mirror.Add(m);
+                }
+            }
+            nodes.AddRange(mirror);
             if (lblOthers != null && !lblOthers.IsDisposed)
             {
                 string s = others.Count == 0 ? "其他输出：无" : "其他输出：" + string.Join(" ｜ ", others.ToArray());
@@ -984,6 +1014,19 @@ namespace ZhOutput
             return null;
         }
 
+        static bool ReadArmed()
+        {
+            try
+            {
+                object cs = GetMember(MainV2.comPort.MAV, "cs");
+                if (cs == null) return false;
+                object a = GetMember(cs, "armed");
+                if (a == null) a = GetMember(cs, "motor_armed");
+                return Convert.ToBoolean(a);
+            }
+            catch { return false; }
+        }
+
         void RefreshOutputs()
         {
             ushort[] snap = servoSnap;
@@ -998,6 +1041,7 @@ namespace ZhOutput
                     if (csObj == null) csObj = GetMember(mav, "cs");
                     if (csObj != null)
                     {
+                        armed = ReadArmed();
                         if (csMembers == null)
                         {
                             csMembers = new MemberInfo[17];
@@ -1047,10 +1091,11 @@ namespace ZhOutput
                 if ((ticks % 4) == 0) ApplyTheme();
                 if ((ticks % 20) == 0) ReadModel(false);
                 RefreshOutputs();
-                if (!animPaused)
+                if (!animPaused && armed)
                 {
                     for (int i = 1; i <= 16; i++)
                     {
+                        if (outVal[i] <= 0f) continue;
                         float v = Pct(i, outVal[i]);
                         spin[i] += 0.02f + v / 100f * 0.55f;
                     }
@@ -1126,7 +1171,7 @@ namespace ZhOutput
                 {
                     Node n = nodes[i];
                     if (n.Kind != 0) continue;
-                    float x = cx + n.X * RX, y = cy + n.Y * RY;
+                    float x = cx + n.X * RX * 0.86f, y = cy + n.Y * RY * 0.86f;
                     using (Pen p = new Pen(C_BODY_EDGE, 3f))
                         g.DrawLine(p, cx, cy, x, y);
                 }
@@ -1138,7 +1183,8 @@ namespace ZhOutput
                 Node n = nodes[i];
                 float pwm = outVal[n.Ch];
                 float pct = Pct(n.Ch, pwm);
-                float x = cx + n.X * RX, y = cy + n.Y * RY;
+                float sc = (n.Kind == 0 && !isQuadPlane) ? 0.86f : 1f;
+                float x = cx + n.X * RX * sc, y = cy + n.Y * RY * sc;
                 if (n.Kind == 0)
                 {
                     if (n.Layer == 1 && !isQuadPlane) { x += R * 0.10f; y += R * 0.10f; }
@@ -1258,6 +1304,14 @@ namespace ZhOutput
                         gp.AddLine(wing[4], wing[0]);
                         g.FillPath(body, gp);
                         g.DrawPath(edge, gp);
+                        for (int k = 0; k < 2; k++)
+                        {
+                            float bx = cx + s * RX * (0.40f + k * 0.34f);
+                            float bw = RX * 0.11f, bh = RY * 0.08f;
+                            using (SolidBrush sb = new SolidBrush(Color.FromArgb(120, C_SERVO.R, C_SERVO.G, C_SERVO.B)))
+                                g.FillRectangle(sb, bx - bw * 0.5f, cy + RY * 0.055f, bw, bh);
+                            g.DrawRectangle(edge, bx - bw * 0.5f, cy + RY * 0.055f, bw, bh);
+                        }
                     }
                     // 平尾
                     PointF[] tail = {
@@ -1284,7 +1338,7 @@ namespace ZhOutput
         {
             float r = RX * 0.115f;
             Color dirC = n.Dir > 0 ? C_CW : (n.Dir < 0 ? C_CCW : C_NYT);
-            bool alive = pwm > 0f;
+            bool alive = armed && pwm > 0f;
             using (SolidBrush br = new SolidBrush(Color.FromArgb(46, C_BODY.R, C_BODY.G, C_BODY.B)))
                 g.FillEllipse(br, x - r, y - r, r * 2f, r * 2f);
             float start = n.Dir > 0 ? 25f : 155f;
@@ -1294,11 +1348,13 @@ namespace ZhOutput
                 g.DrawArc(p, x - r, y - r, r * 2f, r * 2f, start, 300f);
             }
             float ang = (spin[n.Ch] * (n.Dir >= 0 ? 1f : -1f) * 57.3f + n.Num * 40f) % 360f;
-            using (Pen p2 = new Pen(Color.FromArgb(alive ? 220 : 55, C_PROP.R, C_PROP.G, C_PROP.B), 3.2f))
-            {
-                g.DrawArc(p2, x - r * 0.66f, y - r * 0.66f, r * 1.32f, r * 1.32f, ang, 95f);
-                g.DrawArc(p2, x - r * 0.66f, y - r * 0.66f, r * 1.32f, r * 1.32f, (ang + 180f) % 360f, 95f);
-            }
+            // 运转动图：两片黄色桨叶随输出旋转；未解锁时 spin 不推进，桨叶静止
+            System.Drawing.Drawing2D.GraphicsState ps = g.Save();
+            g.TranslateTransform(x, y);
+            g.RotateTransform(ang);
+            using (SolidBrush pb = new SolidBrush(Color.FromArgb(alive ? 230 : 60, C_PROP.R, C_PROP.G, C_PROP.B)))
+                g.FillEllipse(pb, -r * 0.86f, -r * 0.11f, r * 1.72f, r * 0.22f);
+            g.Restore(ps);
             using (SolidBrush br = new SolidBrush(C_HUB))
                 g.FillEllipse(br, x - r * 0.20f, y - r * 0.20f, r * 0.40f, r * 0.40f);
             Text(g, n.Num.ToString(), FONT_TINY, MP_BTN_TEXT, x, y - 6f, true);
@@ -1310,7 +1366,7 @@ namespace ZhOutput
         void DrawMotor(Graphics g, float x, float y, float r, float cy, Node n, float pwm, float pct)
         {
             Color dirC = n.Dir > 0 ? C_CW : (n.Dir < 0 ? C_CCW : C_NYT);
-            bool alive = pwm > 0f;
+            bool alive = armed && pwm > 0f;
             // 蓝底电机圆 + 绿/蓝虚线旋向弧（参考构型图）
             using (SolidBrush br = new SolidBrush(Color.FromArgb(46, C_BODY.R, C_BODY.G, C_BODY.B)))
                 g.FillEllipse(br, x - r, y - r, r * 2f, r * 2f);
@@ -1322,11 +1378,13 @@ namespace ZhOutput
             }
             // 运转动图：黄色旋转弧随输出量转动（参考图的桨叶同心弧）
             float ang = (spin[n.Ch] * (n.Dir >= 0 ? 1f : -1f) * 57.3f + n.Num * 40f) % 360f;
-            using (Pen p2 = new Pen(Color.FromArgb(alive ? 220 : 55, C_PROP.R, C_PROP.G, C_PROP.B), 3.2f))
-            {
-                g.DrawArc(p2, x - r * 0.66f, y - r * 0.66f, r * 1.32f, r * 1.32f, ang, 95f);
-                g.DrawArc(p2, x - r * 0.66f, y - r * 0.66f, r * 1.32f, r * 1.32f, (ang + 180f) % 360f, 95f);
-            }
+            // 运转动图：两片黄色桨叶随输出旋转；未解锁时 spin 不推进，桨叶静止
+            System.Drawing.Drawing2D.GraphicsState ps = g.Save();
+            g.TranslateTransform(x, y);
+            g.RotateTransform(ang);
+            using (SolidBrush pb = new SolidBrush(Color.FromArgb(alive ? 230 : 60, C_PROP.R, C_PROP.G, C_PROP.B)))
+                g.FillEllipse(pb, -r * 0.86f, -r * 0.11f, r * 1.72f, r * 0.22f);
+            g.Restore(ps);
             // 中心绿块 + 官网电机编号
             using (SolidBrush br = new SolidBrush(C_HUB))
                 g.FillEllipse(br, x - r * 0.20f, y - r * 0.20f, r * 0.40f, r * 0.40f);
@@ -1356,21 +1414,28 @@ namespace ZhOutput
             using (SolidBrush br = new SolidBrush(alive ? C_SERVO : Color.FromArgb(110, themeFore.R, themeFore.G, themeFore.B)))
                 g.FillRectangle(br, -r * 1.6f, -r * 0.18f, r * 3.2f, r * 0.36f);
             g.Restore(st);
-            string s = "CH" + n.Ch + " " + n.Label + " "
-                + (alive ? ((int)pwm + "·" + pct.ToString("0") + "%") : "—");
-            NodeText(g, x, y, r, cy, s, alive ? MP_BTN_TOP : themeSub);
+            if (n.Ch > 0)
+            {
+                string s = "CH" + n.Ch + " " + n.Label + " "
+                    + (alive ? ((int)pwm + "·" + pct.ToString("0") + "%") : "—");
+                NodeText(g, x, y, r, cy, s, alive ? MP_BTN_TOP : themeSub);
+            }
         }
 
         void DrawThrottle(Graphics g, float x, float y, float r, float cy, Node n, float pwm, float pct)
         {
-            bool alive = pwm > 0f;
-            using (SolidBrush br = new SolidBrush(Color.FromArgb(alive ? 230 : 90, C_SERVO.R, C_SERVO.G, C_SERVO.B)))
-                g.FillEllipse(br, x - r * 0.6f, y - r * 0.6f, r * 1.2f, r * 1.2f);
-            // 推力条 / 喷焰随输出量伸缩
-            float len = r * (0.4f + pct / 100f * 2.2f);
-            using (SolidBrush br = new SolidBrush(Color.FromArgb(alive ? 210 : 60,
-                C_PROP.R, C_PROP.G, C_PROP.B)))
-                g.FillRectangle(br, x - r * 0.30f, y - r * 0.5f - len, r * 0.60f, len);
+            bool alive = armed && pwm > 0f;
+            float ang = (spin[n.Ch] * 57.3f + n.Ch * 30f) % 360f;
+            using (SolidBrush br = new SolidBrush(Color.FromArgb(46, C_BODY.R, C_BODY.G, C_BODY.B)))
+                g.FillEllipse(br, x - r, y - r, r * 2f, r * 2f);
+            System.Drawing.Drawing2D.GraphicsState st = g.Save();
+            g.TranslateTransform(x, y);
+            g.RotateTransform(ang);
+            using (SolidBrush pb = new SolidBrush(Color.FromArgb(alive ? 230 : 60, C_PROP.R, C_PROP.G, C_PROP.B)))
+                g.FillEllipse(pb, -r * 1.05f, -r * 0.13f, r * 2.10f, r * 0.26f);
+            g.Restore(st);
+            using (SolidBrush hb = new SolidBrush(alive ? C_HUB : C_SERVO))
+                g.FillEllipse(hb, x - r * 0.24f, y - r * 0.24f, r * 0.48f, r * 0.48f);
             string s = "CH" + n.Ch + " " + n.Label + " "
                 + (alive ? ((int)pwm + "·" + pct.ToString("0") + "%") : "—");
             NodeText(g, x, y, r, cy, s, alive ? MP_BTN_TOP : themeSub);
