@@ -44,6 +44,7 @@ namespace ZhOutput
         const int PH = 610;
         const uint MSG_SERVO_OUTPUT_RAW = 36;
         const float SPIN_K = 0.55f;      // 每 50ms tick、100% 输入量对应的桨叶角速度（弧度）
+        const float THROT_SPIN_MULT = 2.2f;  // 固定翼/油门桨单独提速倍率（仍与输入量线性）
 
         // MP 原生取色（深色主题「动作按钮区」截图）
         static readonly Color MP_BTN_TOP = Color.FromArgb(201, 224, 142);
@@ -1498,7 +1499,7 @@ namespace ZhOutput
         void DrawThrottle(Graphics g, float x, float y, float r, float cy, Node n, float pwm, float pct)
         {
             bool alive = IsSpinning(n.Ch, pwm);
-            float ang = (spin[n.Ch] * 57.3f + n.Ch * 30f) % 360f;
+            float ang = (spin[n.Ch] * 57.3f * THROT_SPIN_MULT + n.Ch * 30f) % 360f;
             using (SolidBrush br = new SolidBrush(Color.FromArgb(46, C_BODY.R, C_BODY.G, C_BODY.B)))
                 g.FillEllipse(br, x - r, y - r, r * 2f, r * 2f);
             DrawBlade(g, x, y, r, ang,
