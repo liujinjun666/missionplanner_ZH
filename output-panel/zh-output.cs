@@ -1300,9 +1300,9 @@ namespace ZhOutput
                     if (n.Kind != 0) continue;
                     float x = cx + n.X * R * 0.73f, y = cy + n.Y * R * 0.73f;
                     Color dc = n.Dir > 0 ? C_HUB : (n.Dir < 0 ? C_CCW : C_NYT);
-                    // 虚框改为沿圆周排列的小箭头，尖端指向旋转方向（CW 顺 / CCW 逆）
+                    // 虚框改为带尾巴的细小箭头（细线尾 + 小箭头尖），按旋转方向排列
                     float dir = n.Dir >= 0 ? 1f : -1f;
-                    using (SolidBrush ab = new SolidBrush(dc))
+                    using (Pen ap = new Pen(dc, 2f))
                     {
                         for (int a = 0; a < 360; a += 30)
                         {
@@ -1311,12 +1311,14 @@ namespace ZhOutput
                             float tx = dir * -sa, ty = dir * ca;
                             float nx = -ty, ny = tx;
                             float px = x + r * ca, py = y + r * sa;
-                            float L = r * 0.22f, Wd = r * 0.10f;
-                            PointF[] tri = {
-                                new PointF(px + tx * L * 0.6f, py + ty * L * 0.6f),
-                                new PointF(px - tx * L * 0.4f + nx * Wd, py - ty * L * 0.4f + ny * Wd),
-                                new PointF(px - tx * L * 0.4f - nx * Wd, py - ty * L * 0.4f - ny * Wd) };
-                            g.FillPolygon(ab, tri);
+                            float L = r * 0.28f, Wd = r * 0.055f;
+                            float bx = px - tx * L * 0.5f, by = py - ty * L * 0.5f;
+                            float tipX = px + tx * L * 0.5f, tipY = py + ty * L * 0.5f;
+                            g.DrawLine(ap, bx, by, tipX, tipY);
+                            g.DrawLine(ap, tipX, tipY,
+                                tipX - tx * L * 0.22f + nx * Wd, tipY - ty * L * 0.22f + ny * Wd);
+                            g.DrawLine(ap, tipX, tipY,
+                                tipX - tx * L * 0.22f - nx * Wd, tipY - ty * L * 0.22f - ny * Wd);
                         }
                     }
                     using (SolidBrush hb = new SolidBrush(C_HUB))
