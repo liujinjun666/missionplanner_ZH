@@ -827,7 +827,7 @@ namespace ZhOutput
             else if (f == 74) { x = 0.62f; y = -0.86f; }
             else if (f == 81) { x = 0f; y = 0.52f; }
             else if (f == 30 || f == 67 || f == 69) { x = -0.62f; y = 0.52f; }
-            else { x = 0f; y = 0.22f; }
+            else { x = 0f; y = 0.18f; }
         }
 
         // ───────── 复合翼专用：参考用户给的 QuadPlane 平面布局图 ─────────
@@ -869,8 +869,8 @@ namespace ZhOutput
                 case 16: case 17: case 86: case 87:
                 case 77: case 78:
                     x = sx * 0.82f; y = 0.10f; break;      // 主翼后缘小方块（机臂外侧）
-                case 19: case 79: x = -0.24f; y = 0.82f; break;  // 平尾后缘小方块
-                case 21: case 80: x = 0.24f; y = 0.82f; break;
+                case 19: case 79: x = -0.24f; y = 0.90f; break;  // 平尾下方，标签不压图形
+                case 21: case 80: x = 0.24f; y = 0.90f; break;
                 case 26: x = 0f; y = -0.60f; break;
                 case 29: x = 0f; y = 0.30f; break;
                 case 41: case 75: case 76: x = sx * 0.32f; y = -QP_ARM_Y; break;
@@ -884,7 +884,7 @@ namespace ZhOutput
             else if (f == 74) { x = 0.30f; y = -0.30f; }
             else if (f == 81) { x = 0f; y = 0.40f; }
             else if (f == 30 || f == 67 || f == 69) { x = -0.26f; y = 0.40f; }
-            else { x = 0f; y = 0.22f; }
+            else { x = 0f; y = 0.18f; }
         }
 
         static bool IsWingSurface(int f)
@@ -1313,10 +1313,10 @@ namespace ZhOutput
                     }
                     // 平尾：在两条纵向机臂之间、后排电机下方
                     PointF[] tail = {
-                        new PointF(cx + s * RX * 0.03f, cy + RY * 0.78f),
-                        new PointF(cx + s * RX * 0.35f, cy + RY * 0.78f),
-                        new PointF(cx + s * RX * 0.35f, cy + RY * 0.95f),
-                        new PointF(cx + s * RX * 0.03f, cy + RY * 0.95f) };
+                        new PointF(cx + s * RX * 0.03f, cy + RY * 0.72f),
+                        new PointF(cx + s * RX * 0.35f, cy + RY * 0.72f),
+                        new PointF(cx + s * RX * 0.35f, cy + RY * 0.86f),
+                        new PointF(cx + s * RX * 0.03f, cy + RY * 0.86f) };
                     g.FillPolygon(body, tail);
                     g.DrawPolygon(edge, tail);
                     for (int k = 0; k < 2; k++)
@@ -1324,17 +1324,19 @@ namespace ZhOutput
                         float bx = cx + s * RX * (0.10f + k * 0.14f);
                         float bw = RX * 0.08f, bh = RY * 0.07f;
                         using (SolidBrush sb = new SolidBrush(Color.FromArgb(120, C_SERVO.R, C_SERVO.G, C_SERVO.B)))
-                            g.FillRectangle(sb, bx - bw * 0.5f, cy + RY * 0.86f, bw, bh);
-                        g.DrawRectangle(edge, bx - bw * 0.5f, cy + RY * 0.86f, bw, bh);
+                            g.FillRectangle(sb, bx - bw * 0.5f, cy + RY * 0.78f, bw, bh);
+                        g.DrawRectangle(edge, bx - bw * 0.5f, cy + RY * 0.78f, bw, bh);
                     }
                     // 纵向机臂：前排电机 -> 后排电机，再细线延伸到平尾
                     float ax = cx + s * RX * QP_ARM_X;
                     g.DrawLine(arm, ax, cy - RY * QP_ARM_Y, ax, cy + RY * QP_ARM_Y);
-                    g.DrawLine(link, ax, cy + RY * QP_ARM_Y, ax, cy + RY * 0.86f);
+                    g.DrawLine(link, ax, cy + RY * QP_ARM_Y, ax, cy + RY * 0.82f);
                 }
                 // 机身椭圆最后画，压在机翼横梁上；左右电机间距的中点就是机身中轴
                 g.FillEllipse(body, cx - RX * 0.08f, cy - RY * 0.80f, RX * 0.16f, RY * 0.80f);
                 g.DrawEllipse(edge, cx - RX * 0.08f, cy - RY * 0.80f, RX * 0.16f, RY * 0.80f);
+                // 机身中轴延伸到油门螺旋桨，使桨与机身相连
+                g.DrawLine(link, cx, cy, cx, cy + RY * 0.18f);
                 using (SolidBrush hb = new SolidBrush(C_HUB))
                     g.FillRectangle(hb, cx - RX * 0.035f, cy - RY * 0.035f, RX * 0.07f, RY * 0.07f);
             }
@@ -1378,15 +1380,20 @@ namespace ZhOutput
                 for (int k = 0; k < 2; k++)
                 {
                     bp.Reset();
-                    bp.AddBezier(0f, -r * 0.13f, r * 0.45f, -r * 0.26f,
-                        r * 0.82f, -r * 0.13f, r * 1.02f, 0f);
-                    bp.AddBezier(r * 1.02f, 0f, r * 0.82f, r * 0.09f,
-                        r * 0.45f, r * 0.13f, 0f, r * 0.09f);
+                    bp.AddBezier(0f, -r * 0.055f, r * 0.55f, -r * 0.11f,
+                        r * 0.95f, -r * 0.06f, r * 1.25f, 0f);
+                    bp.AddBezier(r * 1.25f, 0f, r * 0.95f, r * 0.045f,
+                        r * 0.55f, r * 0.075f, 0f, r * 0.055f);
                     bp.CloseFigure();
                     g.FillPath(br, bp);
                     g.RotateTransform(180f);
                 }
             }
+            // 桨毂：深色小圆 + 亮边
+            using (SolidBrush hubBr = new SolidBrush(Color.FromArgb(36, 55, 70)))
+                g.FillEllipse(hubBr, -r * 0.16f, -r * 0.16f, r * 0.32f, r * 0.32f);
+            using (Pen hubPen = new Pen(c, 1.2f))
+                g.DrawEllipse(hubPen, -r * 0.16f, -r * 0.16f, r * 0.32f, r * 0.32f);
             g.Restore(st);
         }
 
