@@ -20,7 +20,7 @@
    （中文名 + 原单位后缀，如 `Altitude (m)` → `高度 (m)`、`Time in Air (min.sec)` →
    `飞行时间 (min.sec)`、`ch3percent` → `通道3百分比`、`esc5_volt` → `电调5电压`）。
 2. **Display This 选择窗**（双击快速栏项弹出，`Name="select"`）：每个 CheckBox 文本改为
-   **「中文名（原字段名）」**，例如 `电池温度（battery_temp）`、`电调5转速（esc5_rpm）`。
+   **「原字段名（中文名）」**，例如 `battery_temp（电池温度）`、`esc5_rpm（电调5转速）`。
 
 实现要点：
 
@@ -29,6 +29,10 @@
 - 字典 `FieldZh` 由 **`gen_display_dict.py`** 从交接包缓存的官方 `CurrentState.cs` 解析
   （`[DisplayText]` + 数值属性），**显式表 + 规则化**生成，覆盖 **516 个字段**。
   重新生成：`python mp-cn/gen_display_dict.py`（产出 UTF-8 + LF 的 `.cs`）。
+- **排版重排**：官方按英文描述宽度算 `max_length` 列宽，中文变长后复选框互相压叠。
+  插件用 `TextRenderer.MeasureText` 按实际文本宽度重算列宽、按列优先重设
+  `Location`/`Size`，并 `AutoSize=false`（否则文本撑开又压到相邻列）、设 `AutoScrollMinSize`
+  让放不下的行走纵向滚动；窗体用 `Tag="zhdisplay"` 标记一窗只排一次。
 - 幂等：快速栏 `desc` 已含中文则跳过（保护测距仪插件的「测距仪N (m)」）；
   选择窗文本已含全角「（…）」或已含中文则跳过。
 - `loopratehz = 4`（选择窗是模态对话框，打开后要尽快补译）；只做文本替换，
@@ -40,10 +44,10 @@
 对话里直接点 **`一键部署zh-display插件.bat`** 文件卡片 → UAC 点「是」。
 bat 自提权、只拷 `zh-display-cn.cs` 一个文件、打印源/目标字节数、10 秒倒计时自动重启 MP。
 
-1. 核对打印的 **目标 28,756 字节** 与源码一致（不一致说明没拷成功）。
+1. 核对打印的 **目标 30,553 字节** 与源码一致（不一致说明没拷成功）。
 2. 完全退出 Mission Planner 再启动（插件只在启动时编译，热替换不生效）。
 3. 验证：飞行数据页「快速」栏无英文项；双击任一快速栏项，Display This 里显示
-   「中文名（原名）」，且勾选后快速栏数值仍正常（不能被除 100 或错位）。
+   「原字段名（中文名）」且各列不重叠，勾选后快速栏数值仍正常（不能被除 100 或错位）。
 4. 面板/翻译不生效：`C:\ProgramData\Mission Planner\zh_plugin_errors.txt` 看 Roslyn 报错原文。
 
 ## 打包提醒

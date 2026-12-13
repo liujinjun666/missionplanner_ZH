@@ -277,7 +277,7 @@ namespace ZhDisplayCn
 {
     // 快速栏 / Display This 中文化（运行时按字段名精确替换，幂等，不改任何数据源与绑定）
     // 1) 快速栏 QuickView.desc：英文描述 -> 中文名 + 原单位后缀（已有中文的项不碰，保护测距仪插件）
-    // 2) Display This 选择窗（Name="select"）：CheckBox.Text -> 「中文名（原字段名）」
+    // 2) Display This 选择窗（Name="select"）：CheckBox.Text -> 「原字段名（中文名）」，并按实际文本宽度重排列宽
     // 字典由 gen_display_dict.py 从官方 CurrentState.cs 解析生成，覆盖约 500 个数值字段。
     public class ZhDisplayCnPlugin : MissionPlanner.Plugin.Plugin
     {
@@ -361,24 +361,62 @@ namespace ZhDisplayCn
             }
         }
 
+        // 官方按英文描述宽度算列宽，中文变长后互相压叠；按实际文本宽度重排（列优先，同原逻辑）
+        static void RelayoutSelectForm(Form f, List<CheckBox> boxes)
+        {
+            if (f == null || boxes == null || boxes.Count == 0) return;
+            int maxW = 0;
+            foreach (CheckBox cb in boxes)
+            {
+                int w = TextRenderer.MeasureText(cb.Text, f.Font).Width + 28;
+                if (w > maxW) maxW = w;
+            }
+            if (maxW < 120) maxW = 120;
+            int avail = f.ClientSize.Width - 12;
+            if (avail < maxW) avail = maxW;
+            int cols = avail / (maxW + 5);
+            if (cols < 1) cols = 1;
+            int rows = boxes.Count / cols + ((boxes.Count % cols == 0) ? 0 : 1);
+            int rowH = 20;
+            for (int i = 0; i < boxes.Count; i++)
+            {
+                CheckBox cb = boxes[i];
+                int col = i / rows;
+                int row = i % rows;
+                cb.AutoSize = false;               // 必须关掉，否则文本撑开又压到相邻列
+                cb.Size = new Size(maxW, rowH);
+                cb.Location = new Point(5 + col * (maxW + 5), 2 + row * rowH);
+            }
+            f.AutoScrollMinSize = new Size(cols * (maxW + 5) + 10, rows * rowH + 10);
+        }
+
         // Display This 选择窗：Name="select"，内含若干 CheckBox，Name = 原字段名，Text = 描述/字段名
         static void TranslateSelectForm(Form f)
         {
             if (f == null || f.IsDisposed) return;
+            // 一窗只处理一次（Tag 标记），避免 4Hz 反复 MeasureText 重排
+            if (f.Tag != null && f.Tag.ToString() == "zhdisplay") return;
             try
             {
+                List<CheckBox> boxes = new List<CheckBox>();
                 foreach (Control c in f.Controls)
                 {
                     CheckBox cb = c as CheckBox;
                     if (cb == null) continue;
+                    boxes.Add(cb);
                     string t = cb.Text;
                     if (string.IsNullOrEmpty(t)) continue;
-                    // 幂等：已含「中文名（原名）」格式则跳过
+                    // 幂等：已含「（…）」格式则跳过
                     if (t.EndsWith("）") && t.IndexOf('（') >= 0) continue;
                     if (HasChinese(t)) continue;   // 自定义字段名等已有中文的不动
                     string zh;
                     if (!FieldZh.TryGetValue(cb.Name, out zh)) continue;
-                    cb.Text = zh + "（" + cb.Name + "）";
+                    cb.Text = cb.Name + "（" + zh + "）";
+                }
+                if (boxes.Count > 0)
+                {
+                    RelayoutSelectForm(f, boxes);
+                    f.Tag = "zhdisplay";
                 }
             }
             catch { }
