@@ -43,6 +43,7 @@ namespace ZhOutput
         const int PW = 640;
         const int PH = 610;
         const uint MSG_SERVO_OUTPUT_RAW = 36;
+        const float SPIN_K = 0.55f;      // 每 50ms tick、100% 输入量对应的桨叶角速度（弧度）
 
         // MP 原生取色（深色主题「动作按钮区」截图）
         static readonly Color MP_BTN_TOP = Color.FromArgb(201, 224, 142);
@@ -263,6 +264,7 @@ namespace ZhOutput
         readonly float[] pTrim = new float[17];
         readonly float[] outVal = new float[17];
         readonly float[] spin = new float[17];
+        float spinMinPct = 15f;          // 起转门限（%）：对应 MOT_SPIN_MIN / Q_M_SPIN_MIN 怠速油门
         readonly List<Node> nodes = new List<Node>();
         readonly List<string> others = new List<string>();
 
@@ -702,6 +704,12 @@ namespace ZhOutput
             isQuadPlane = qEnable == 1 && qClass > 0;
             isPlaneLike = !isCopter;
 
+            // 电机起转门限：ArduPilot 的 MOT_SPIN_MIN / Q_M_SPIN_MIN（默认 0.15 = 15% 怠速油门）
+            string spinParam = isQuadPlane ? "Q_M_SPIN_MIN" : "MOT_SPIN_MIN";
+            float sm = GetParam(spinParam, 0.15f) * 100f;
+            if (sm < 5f || sm > 40f) sm = 15f;
+            spinMinPct = sm;
+
             int fc = isQuadPlane ? qClass : frameClass;
             int ft = isQuadPlane ? qType : frameType;
             frameKey = fc + "-" + ft;
@@ -1081,6 +1089,12 @@ namespace ZhOutput
             return v;
         }
 
+        // 电机/油门桨是否起转：解锁 + 输出量达到怠速油门；未达到则桨叶静止变暗
+        bool IsSpinning(int ch, float pwm)
+        {
+            return armed && Pct(ch, pwm) >= spinMinPct;
+        }
+
         // ───────── Timer：动画 + 主题 + 参数/输出刷新 ─────────
         void OnTick(object sender, EventArgs e)
         {
@@ -1095,9 +1109,9 @@ namespace ZhOutput
                 {
                     for (int i = 1; i <= 16; i++)
                     {
-                        if (outVal[i] <= 0f) continue;
                         float v = Pct(i, outVal[i]);
-                        spin[i] += 0.02f + v / 100f * 0.55f;
+                        if (v < spinMinPct) continue;          // 未到怠速油门：不推进，桨叶静止
+                        spin[i] += v / 100f * SPIN_K;          // 角速度与输入量成线性（无常数项）
                     }
                 }
                 if ((ticks % 10) == 0)
@@ -1408,7 +1422,7 @@ namespace ZhOutput
         {
             float r = RX * 0.115f;
             Color dirC = n.Dir > 0 ? C_CW : (n.Dir < 0 ? C_CCW : C_NYT);
-            bool alive = armed && pwm > 0f;
+            bool alive = IsSpinning(n.Ch, pwm);
             using (SolidBrush br = new SolidBrush(Color.FromArgb(46, C_BODY.R, C_BODY.G, C_BODY.B)))
                 g.FillEllipse(br, x - r, y - r, r * 2f, r * 2f);
             using (Pen p = new Pen(dirC, 2.8f))
@@ -1424,7 +1438,7 @@ namespace ZhOutput
                 g.FillEllipse(br, x - r * 0.20f, y - r * 0.20f, r * 0.40f, r * 0.40f);
             Text(g, n.Num.ToString(), FONT_TINY, MP_BTN_TEXT, x, y - 6f, true);
             float ox = x + (n.X >= 0 ? 1f : -1f) * RX * 0.34f;
-            string s = "CH" + n.Ch + " " + (alive ? ((int)pwm + "·" + pct.ToString("0") + "%") : "—");
+            string s = "CH" + n.Ch + " " + (pwm > 0f ? ((int)pwm + "·" + pct.ToString("0") + "%") : "—");
             NodeText(g, ox, y, RX * 0.06f, cy, s, alive ? MP_BTN_TOP : themeSub);
         }
 
@@ -1443,13 +1457,13 @@ namespace ZhOutput
         void DrawMotor(Graphics g, float x, float y, float r, float cy, Node n, float pwm, float pct)
         {
             Color dirC = n.Dir > 0 ? C_CW : (n.Dir < 0 ? C_CCW : C_NYT);
-            bool alive = armed && pwm > 0f;
+            bool alive = IsSpinning(n.Ch, pwm);
             float ang = (spin[n.Ch] * (n.Dir >= 0 ? 1f : -1f) * 57.3f + n.Num * 40f) % 360f;
             // 原图上唯一的新增元素：电机螺旋桨旋转动画（CCW 蓝 / CW 绿 / NYT 紫）
             DrawBlade(g, x, y, r, ang,
                 Color.FromArgb(alive ? 220 : 60, dirC.R, dirC.G, dirC.B));
             string s = "CH" + n.Ch + (n.Layer == 1 ? "下 " : " ")
-                + (alive ? ((int)pwm + "·" + pct.ToString("0") + "%") : "—");
+                + (pwm > 0f ? ((int)pwm + "·" + pct.ToString("0") + "%") : "—");
             NodeText(g, x, y, r, cy, s, alive ? MP_BTN_TOP : themeSub);
         }
 
@@ -1476,14 +1490,14 @@ namespace ZhOutput
             if (n.Ch > 0)
             {
                 string s = "CH" + n.Ch + " " + n.Label + " "
-                    + (alive ? ((int)pwm + "·" + pct.ToString("0") + "%") : "—");
+                    + (pwm > 0f ? ((int)pwm + "·" + pct.ToString("0") + "%") : "—");
                 NodeText(g, x, y, r, cy, s, alive ? MP_BTN_TOP : themeSub);
             }
         }
 
         void DrawThrottle(Graphics g, float x, float y, float r, float cy, Node n, float pwm, float pct)
         {
-            bool alive = armed && pwm > 0f;
+            bool alive = IsSpinning(n.Ch, pwm);
             float ang = (spin[n.Ch] * 57.3f + n.Ch * 30f) % 360f;
             using (SolidBrush br = new SolidBrush(Color.FromArgb(46, C_BODY.R, C_BODY.G, C_BODY.B)))
                 g.FillEllipse(br, x - r, y - r, r * 2f, r * 2f);
@@ -1492,7 +1506,7 @@ namespace ZhOutput
             using (SolidBrush hb = new SolidBrush(alive ? C_HUB : C_SERVO))
                 g.FillEllipse(hb, x - r * 0.24f, y - r * 0.24f, r * 0.48f, r * 0.48f);
             string s = "CH" + n.Ch + " " + n.Label + " "
-                + (alive ? ((int)pwm + "·" + pct.ToString("0") + "%") : "—");
+                + (pwm > 0f ? ((int)pwm + "·" + pct.ToString("0") + "%") : "—");
             NodeText(g, x, y, r, cy, s, alive ? MP_BTN_TOP : themeSub);
         }
 
