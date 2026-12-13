@@ -1270,7 +1270,7 @@ namespace ZhOutput
             // 原图实测比例（以四电机中心间距为 1）：圈直径 0.59、中心块 0.26×0.44、
             // 机臂线宽 0.022、圈线宽 0.026、中心点直径 0.11。画布中心间距 2*R*0.73 ≈ 230px
             float r = R * 0.43f;
-            using (Pen arm = new Pen(C_HUB, 5f))
+            using (Pen arm = new Pen(C_HUB, 8f))
             using (Pen edge = new Pen(C_BODY_EDGE, 3f))
             {
                 edge.DashStyle = DashStyle.Dot;
