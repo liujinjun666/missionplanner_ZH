@@ -621,14 +621,20 @@ namespace ZhDisplayCn
             }
         }
 
-        // 官方按英文描述宽度算列宽，中文变长后互相压叠；按实际文本宽度重排（列优先，同原逻辑）
+        // 官方按英文描述宽度算列宽，中文变长后互相压叠；按文本估宽重排（列优先，同原逻辑）
+        // 不用 TextRenderer.MeasureText 逐控件量（500 次 GDI 调用会让 ShowDialog 卡住），改按字符估宽
         static void RelayoutSelectForm(Form f, List<CheckBox> boxes)
         {
             if (f == null || boxes == null || boxes.Count == 0) return;
+            int h = (int)(f.Font.Size * 1.5f + 0.5f);
+            if (h < 12) h = 12;
             int maxW = 0;
             foreach (CheckBox cb in boxes)
             {
-                int w = TextRenderer.MeasureText(cb.Text, f.Font).Width + 28;
+                string t = cb.Text;
+                int w = 30;
+                for (int i = 0; i < t.Length; i++)
+                    w += (t[i] > 0x2E80) ? h : (int)(h * 0.60f);
                 if (w > maxW) maxW = w;
             }
             if (maxW < 120) maxW = 120;
@@ -643,9 +649,10 @@ namespace ZhDisplayCn
                 CheckBox cb = boxes[i];
                 int col = i / rows;
                 int row = i % rows;
-                cb.AutoSize = false;               // 必须关掉，否则文本撑开又压到相邻列
-                cb.Size = new Size(maxW, rowH);
-                cb.Location = new Point(5 + col * (maxW + 5), 2 + row * rowH);
+                Size sz = new Size(maxW, rowH);
+                Point loc = new Point(5 + col * (maxW + 5), 2 + row * rowH);
+                if (cb.Size != sz) cb.Size = sz;
+                if (cb.Location != loc) cb.Location = loc;
             }
             f.AutoScrollMinSize = new Size(cols * (maxW + 5) + 10, rows * rowH + 10);
         }
@@ -662,22 +669,32 @@ namespace ZhDisplayCn
                 foreach (Control c in f.Controls)
                 {
                     CheckBox cb = c as CheckBox;
-                    if (cb == null) continue;
-                    boxes.Add(cb);
-                    string t = cb.Text;
-                    if (string.IsNullOrEmpty(t)) continue;
-                    // 幂等：已含「（…）」格式则跳过
-                    if (t.EndsWith("）") && t.IndexOf('（') >= 0) continue;
-                    if (HasChinese(t)) continue;   // 自定义字段名等已有中文的不动
-                    string zh;
-                    if (!FieldZh.TryGetValue(cb.Name, out zh)) continue;
-                    cb.Text = cb.Name + "（" + zh + "）";
+                    if (cb != null) boxes.Add(cb);
                 }
-                if (boxes.Count > 0)
+                if (boxes.Count == 0) return;
+                // 整批处理挂起布局：否则 500 个控件逐个改属性会反复触发布局/重绘，打开窗口时明显卡顿
+                f.SuspendLayout();
+                try
                 {
+                    // 先关 AutoSize，改文本时不再逐个撑开重排
+                    foreach (CheckBox cb in boxes)
+                        if (cb.AutoSize) cb.AutoSize = false;
+                    foreach (CheckBox cb in boxes)
+                    {
+                        string t = cb.Text;
+                        if (string.IsNullOrEmpty(t)) continue;
+                        // 幂等：已含「（…）」格式则跳过
+                        if (t.EndsWith("）") && t.IndexOf('（') >= 0) continue;
+                        if (HasChinese(t)) continue;   // 自定义字段名等已有中文的不动
+                        string zh;
+                        if (!FieldZh.TryGetValue(cb.Name, out zh)) continue;
+                        string nt = cb.Name + "（" + zh + "）";
+                        if (cb.Text != nt) cb.Text = nt;
+                    }
                     RelayoutSelectForm(f, boxes);
-                    f.Tag = "zhdisplay";
                 }
+                finally { f.ResumeLayout(false); }
+                f.Tag = "zhdisplay";
             }
             catch { }
         }

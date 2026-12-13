@@ -150,6 +150,7 @@ C:\Program Files (x86)\Mission Planner\plugins\
 
 | 日期 | 项目 | 版本 | 说明 |
 |---|---|---|---|
+| 2026-12-13 | MP 中文化 | v1.2 | 修 Display This 打开卡顿：字符估宽替代 500 次 MeasureText + SuspendLayout 整批处理；32,109 字节 |
 | 2026-12-13 | MP 中文化 | v1.2 | 指定改名：ch3percent→油门、wpno→目标航点、wp_dist→目标距离（ForceZh 覆盖官方译名）；31,204 字节 |
 | 2026-12-13 | MP 中文化 | v1.2 | 修 CS0246 编译失败：补 `using System.Drawing;`（Size/Point），插件此前静默不加载；30,575 字节 |
 | 2026-12-13 | MP 中文化 | v1.2 | Display This 改「原字段名（中文名）」+ 按实际文本宽度重排列宽消除干涉；30,553 字节 |
