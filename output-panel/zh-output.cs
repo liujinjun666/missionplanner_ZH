@@ -831,9 +831,9 @@ namespace ZhOutput
         }
 
         // ───────── 复合翼专用：参考用户给的 QuadPlane 平面布局图 ─────────
-        const float QP_ARM_X = 0.40f;    // 两条纵向机臂的横向位置（乘 RX）
-        const float QP_FRONT_Y = 0.86f;  // 前排电机：机翼上方（参考图）
-        const float QP_REAR_Y = 0.50f;   // 后排电机：机翼与平尾之间（参考图）
+        const float QP_ARM_X = 0.32f;    // 两条纵向机臂的横向位置（乘 RX，参考图实测比例）
+        const float QP_FRONT_Y = 0.72f;  // 前排电机：中心上方（绿色放射线端点）
+        const float QP_REAR_Y = 0.26f;   // 后排电机：中心下方（绿色放射线端点）
 
         // 电机严格左右镜像、前后等高：1 右前 / 2 左后 / 3 左前 / 4 右后（与官网 QUAD X 象限一致）
         static void QuadMotorPoint(int num, int total, out float x, out float y)
@@ -869,13 +869,13 @@ namespace ZhOutput
                 case 4: case 24: case 25: case 2: case 3:
                 case 16: case 17: case 86: case 87:
                 case 77: case 78:
-                    x = sx * 0.72f; y = 0.16f; break;      // 主翼后缘小方块（机臂外侧）
+                    x = sx * 0.82f; y = 0.12f; break;      // 主翼后缘小方块（机臂外侧）
                 case 19: case 79: x = -0.24f; y = 0.70f; break;  // 平尾后缘小方块
                 case 21: case 80: x = 0.24f; y = 0.70f; break;
-                case 26: x = 0f; y = -0.72f; break;
-                case 29: x = 0f; y = 0.34f; break;
-                case 41: case 75: case 76: x = sx * 0.40f; y = -QP_FRONT_Y; break;
-                default: x = sx * 0.72f; y = 0.16f; break;
+                case 26: x = 0f; y = -0.60f; break;
+                case 29: x = 0f; y = 0.30f; break;
+                case 41: case 75: case 76: x = sx * 0.32f; y = -QP_FRONT_Y; break;
+                default: x = sx * 0.82f; y = 0.12f; break;
             }
         }
 
@@ -1283,64 +1283,69 @@ namespace ZhOutput
             using (Pen edge = new Pen(C_BODY_EDGE, 1.6f))
             using (Pen arm = new Pen(C_BODY_EDGE, 3f))
             using (Pen link = new Pen(C_BODY_EDGE, 1.2f))
+            using (Pen green = new Pen(C_HUB, 2.5f))
             {
                 edge.DashStyle = DashStyle.Dot;
-                // 机身：只在机头到机翼后缘这一段（参考图机身椭圆不拖到平尾）
                 for (int s = -1; s <= 1; s += 2)
                 {
-                    // 主翼：左右两段，内端在机臂附近，不与机身相连
+                    // 主翼：横梁贯穿机身（机翼与机身相连）
                     PointF[] wing = {
-                        new PointF(cx, cy - RY * 0.10f),
-                        new PointF(cx + s * RX * 0.96f, cy - RY * 0.06f),
-                        new PointF(cx + s * RX * 1.00f, cy + RY * 0.06f),
-                        new PointF(cx + s * RX * 0.96f, cy + RY * 0.14f),
-                        new PointF(cx, cy + RY * 0.16f) };
+                        new PointF(cx, cy - RY * 0.115f),
+                        new PointF(cx + s * RX * 0.96f, cy - RY * 0.075f),
+                        new PointF(cx + s * RX * 0.98f, cy + RY * 0.01f),
+                        new PointF(cx + s * RX * 0.96f, cy + RY * 0.06f),
+                        new PointF(cx, cy + RY * 0.06f) };
                     using (GraphicsPath gp = new GraphicsPath())
                     {
                         gp.AddLine(wing[0], wing[1]);
                         gp.AddCurve(new PointF[] { wing[1],
-                            new PointF(cx + s * RX * 1.02f, cy + RY * 0.04f), wing[3] });
+                            new PointF(cx + s * RX * 1.00f, cy - RY * 0.01f), wing[3] });
                         gp.AddLine(wing[3], wing[4]);
                         gp.AddLine(wing[4], wing[0]);
                         g.FillPath(body, gp);
                         g.DrawPath(edge, gp);
                     }
-                    // 主翼后缘小方块：左右各 2 个，在机臂外侧
                     for (int k = 0; k < 2; k++)
                     {
-                        float bx = cx + s * RX * (0.72f + k * 0.18f);
-                        float bw = RX * 0.11f, bh = RY * 0.08f;
+                        float bx = cx + s * RX * (0.60f + k * 0.22f);
+                        float bw = RX * 0.10f, bh = RY * 0.06f;
                         using (SolidBrush sb = new SolidBrush(Color.FromArgb(120, C_SERVO.R, C_SERVO.G, C_SERVO.B)))
-                            g.FillRectangle(sb, bx - bw * 0.5f, cy + RY * 0.055f, bw, bh);
-                        g.DrawRectangle(edge, bx - bw * 0.5f, cy + RY * 0.055f, bw, bh);
+                            g.FillRectangle(sb, bx - bw * 0.5f, cy + RY * 0.005f, bw, bh);
+                        g.DrawRectangle(edge, bx - bw * 0.5f, cy + RY * 0.005f, bw, bh);
                     }
                     // 平尾：在两条纵向机臂之间
                     PointF[] tail = {
-                        new PointF(cx + s * RX * 0.04f, cy + RY * 0.72f),
-                        new PointF(cx + s * RX * 0.40f, cy + RY * 0.72f),
-                        new PointF(cx + s * RX * 0.40f, cy + RY * 0.83f),
-                        new PointF(cx + s * RX * 0.04f, cy + RY * 0.83f) };
+                        new PointF(cx + s * RX * 0.03f, cy + RY * 0.69f),
+                        new PointF(cx + s * RX * 0.35f, cy + RY * 0.69f),
+                        new PointF(cx + s * RX * 0.35f, cy + RY * 0.89f),
+                        new PointF(cx + s * RX * 0.03f, cy + RY * 0.89f) };
                     g.FillPolygon(body, tail);
                     g.DrawPolygon(edge, tail);
-                    // 平尾后缘小方块：两机臂之间共 4 个
                     for (int k = 0; k < 2; k++)
                     {
                         float bx = cx + s * RX * (0.10f + k * 0.14f);
                         float bw = RX * 0.08f, bh = RY * 0.07f;
                         using (SolidBrush sb = new SolidBrush(Color.FromArgb(120, C_SERVO.R, C_SERVO.G, C_SERVO.B)))
-                            g.FillRectangle(sb, bx - bw * 0.5f, cy + RY * 0.74f, bw, bh);
-                        g.DrawRectangle(edge, bx - bw * 0.5f, cy + RY * 0.74f, bw, bh);
+                            g.FillRectangle(sb, bx - bw * 0.5f, cy + RY * 0.78f, bw, bh);
+                        g.DrawRectangle(edge, bx - bw * 0.5f, cy + RY * 0.78f, bw, bh);
                     }
                     // 纵向机臂：前排电机 -> 后排电机，再细线延伸到平尾
                     float ax = cx + s * RX * QP_ARM_X;
                     g.DrawLine(arm, ax, cy - RY * QP_FRONT_Y, ax, cy + RY * QP_REAR_Y);
-                    g.DrawLine(link, ax, cy + RY * QP_REAR_Y, ax, cy + RY * 0.77f);
+                    g.DrawLine(link, ax, cy + RY * QP_REAR_Y, ax, cy + RY * 0.79f);
                 }
-                // 机身椭圆最后画，压在机翼横梁上：机翼与机身相连
-                g.FillEllipse(body, cx - RX * 0.10f, cy - RY * 0.95f, RX * 0.20f, RY * 1.07f);
-                g.DrawEllipse(edge, cx - RX * 0.10f, cy - RY * 0.95f, RX * 0.20f, RY * 1.07f);
+                // 绿色放射线：中心 -> 四个电机（参考图的对称指示线）
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    float ax = cx + s * RX * QP_ARM_X;
+                    g.DrawLine(green, cx, cy, ax, cy - RY * QP_FRONT_Y);
+                    g.DrawLine(green, cx, cy, ax, cy + RY * QP_REAR_Y);
+                }
+                // 机身椭圆最后画，压在机翼横梁上
+                g.FillEllipse(body, cx - RX * 0.08f, cy - RY * 0.80f, RX * 0.16f, RY * 0.80f);
+                g.DrawEllipse(edge, cx - RX * 0.08f, cy - RY * 0.80f, RX * 0.16f, RY * 0.80f);
                 using (SolidBrush hb = new SolidBrush(C_HUB))
-                    g.FillRectangle(hb, cx - RX * 0.035f, cy + RY * 0.02f, RX * 0.07f, RY * 0.07f);
+                    g.FillRectangle(hb, cx - RX * 0.035f, cy - RY * 0.035f, RX * 0.07f, RY * 0.07f);
             }
         }
 
