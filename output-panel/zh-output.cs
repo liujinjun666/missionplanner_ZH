@@ -1162,20 +1162,7 @@ namespace ZhOutput
 
             if (isQuadPlane) DrawQuadPlaneFrame(g, cx, cy, RX, RY);
             else if (isPlaneLike) DrawPlaneOutline(g, cx, cy, R, Color.Empty, Color.Empty);
-            else DrawCopterBody(g, cx, cy, R, Color.Empty);
-
-            // 机臂：细亮蓝线，只有纯多旋翼画（复合翼纵向机臂在 DrawQuadPlaneFrame 里画）
-            if (isCopter)
-            {
-                for (int i = 0; i < nodes.Count; i++)
-                {
-                    Node n = nodes[i];
-                    if (n.Kind != 0) continue;
-                    float x = cx + n.X * RX * 0.86f, y = cy + n.Y * RY * 0.86f;
-                    using (Pen p = new Pen(C_BODY_EDGE, 3f))
-                        g.DrawLine(p, cx, cy, x, y);
-                }
-            }
+            else DrawCopterFrame(g, cx, cy, R);
 
             // 节点：旋向虚线弧 / 桨叶 / 舵面 / 油门 + 朝外的一行输出量标签
             for (int i = 0; i < nodes.Count; i++)
@@ -1271,6 +1258,51 @@ namespace ZhOutput
                 float s = R * 0.085f;
                 using (SolidBrush hb = new SolidBrush(C_HUB))
                     g.FillRectangle(hb, cx - s, cy - s, s * 2f, s * 2f);
+            }
+        }
+
+        // 多旋翼：照 MP 机架类型页构型图原图 —— 蓝色实心机臂 + 亮蓝点描边 + 绿色中心块 +
+        // 绿/蓝虚线旋向圈 + 黄色同心桨叶弧；电机上只额外叠加螺旋桨旋转动画（DrawMotor）
+        void DrawCopterFrame(Graphics g, float cx, float cy, float R)
+        {
+            float r = R * 0.150f;
+            using (Pen edge = new Pen(C_BODY_EDGE, 1.6f))
+            using (Pen thick = new Pen(C_BODY, R * 0.115f))
+            {
+                edge.DashStyle = DashStyle.Dot;
+                thick.StartCap = LineCap.Round;
+                thick.EndCap = LineCap.Round;
+                for (int i = 0; i < nodes.Count; i++)
+                {
+                    Node n = nodes[i];
+                    if (n.Kind != 0) continue;
+                    float x = cx + n.X * R * 0.86f, y = cy + n.Y * R * 0.86f;
+                    g.DrawLine(thick, cx, cy, x, y);
+                    g.DrawLine(edge, cx, cy, x, y);
+                }
+                float s = R * 0.13f;
+                using (SolidBrush hub = new SolidBrush(C_HUB))
+                    g.FillRectangle(hub, cx - s * 0.5f, cy - s * 0.5f, s, s);
+                g.DrawRectangle(edge, cx - s * 0.5f, cy - s * 0.5f, s, s);
+                for (int i = 0; i < nodes.Count; i++)
+                {
+                    Node n = nodes[i];
+                    if (n.Kind != 0) continue;
+                    float x = cx + n.X * R * 0.86f, y = cy + n.Y * R * 0.86f;
+                    Color dirC = n.Dir > 0 ? C_CW : (n.Dir < 0 ? C_CCW : C_NYT);
+                    using (Pen dp = new Pen(dirC, 2.6f))
+                    {
+                        dp.DashStyle = DashStyle.Dash;
+                        g.DrawEllipse(dp, x - r, y - r, r * 2f, r * 2f);
+                    }
+                    using (Pen yp = new Pen(C_PROP, 2.2f))
+                    {
+                        g.DrawArc(yp, x - r * 0.72f, y - r * 0.72f, r * 1.44f, r * 1.44f, 25f, 130f);
+                        g.DrawArc(yp, x - r * 0.72f, y - r * 0.72f, r * 1.44f, r * 1.44f, 205f, 130f);
+                    }
+                    using (SolidBrush dot = new SolidBrush(C_BODY_EDGE))
+                        g.FillEllipse(dot, x - r * 0.10f, y - r * 0.10f, r * 0.20f, r * 0.20f);
+                }
             }
         }
 
@@ -1385,22 +1417,10 @@ namespace ZhOutput
         {
             Color dirC = n.Dir > 0 ? C_CW : (n.Dir < 0 ? C_CCW : C_NYT);
             bool alive = armed && pwm > 0f;
-            // 蓝底电机圆 + 绿/蓝虚线旋向弧（参考构型图）
-            using (SolidBrush br = new SolidBrush(Color.FromArgb(46, C_BODY.R, C_BODY.G, C_BODY.B)))
-                g.FillEllipse(br, x - r, y - r, r * 2f, r * 2f);
-            using (Pen p = new Pen(dirC, 2.8f))
-            {
-                p.DashStyle = DashStyle.Dash;
-                g.DrawEllipse(p, x - r, y - r, r * 2f, r * 2f);
-            }
-            // 运转动图：黄色旋转弧随输出量转动（参考图的桨叶同心弧）
             float ang = (spin[n.Ch] * (n.Dir >= 0 ? 1f : -1f) * 57.3f + n.Num * 40f) % 360f;
-            // CCW 蓝、CW 绿、NYT 紫；未解锁变暗
+            // 只在构型图原图的电机上叠加螺旋桨旋转动画（CCW 蓝 / CW 绿 / NYT 紫）
             DrawBlade(g, x, y, r, ang,
                 Color.FromArgb(alive ? 220 : 60, dirC.R, dirC.G, dirC.B));
-            // 中心绿块 + 官网电机编号
-            using (SolidBrush br = new SolidBrush(C_HUB))
-                g.FillEllipse(br, x - r * 0.20f, y - r * 0.20f, r * 0.40f, r * 0.40f);
             Text(g, n.Num.ToString(), FONT_TINY, MP_BTN_TEXT, x, y - 6f, true);
             string s = "CH" + n.Ch + (n.Layer == 1 ? "下 " : " ")
                 + (alive ? ((int)pwm + "·" + pct.ToString("0") + "%") : "—");
