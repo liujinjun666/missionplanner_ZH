@@ -1218,7 +1218,7 @@ namespace ZhDisplayCn
         }
 
         // 鼠标放到 Cmd 单元格上显示全文；CellToolTipTextNeeded 在 MP 里不触发，改用 CellMouseEnter + ToolTip
-        void OnCmdCellEnter(object sender, DataGridViewCellMouseEventArgs e)
+        void OnCmdCellEnter(object sender, DataGridViewCellEventArgs e)
         {
             try
             {
