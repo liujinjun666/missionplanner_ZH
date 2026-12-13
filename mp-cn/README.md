@@ -35,8 +35,10 @@
   `Location`/`Size`，并 `AutoSize=false`（否则文本撑开又压到相邻列）、设 `AutoScrollMinSize`
   让放不下的行走纵向滚动；行高 17px、列间距 4px，窗体用 `Tag="zhdisplay"` 标记一窗只排一次。
   **性能 / 不闪英文**：不用 `TextRenderer.MeasureText` 逐控件量（500 次 GDI 调用会卡住
-  ShowDialog），改字符估宽；整批 `SuspendLayout()` / `ResumeLayout(false)` 包住文本替换与重排，
-  先关 `AutoSize` 再改文本，属性赋值前比对。
+  ShowDialog），改字符估宽；整批 **`WM_SETREDRAW` 禁止重绘 + `SuspendLayout()` 挂起布局**，
+  改完 `ResumeLayout(false)` → 恢复重绘 → `Invalidate(true)` + `Update()` 一次性画完，
+  避免几百次重绘把窗口打开卡两秒 / 出现白色横条；先关 `AutoSize` 再改文本，
+  用一次 `Bounds` 赋值代替 `Size` + `Location` 两次，属性赋值前比对。
   **事件驱动，零轮询**：`HookOnce()` 只递归找一次 `tabQuick` 并缓存，挂
   `tabQuick.VisibleChanged`、`tableLayoutPanelQuick.ControlAdded`、
   `tabControlactions.SelectedIndexChanged`（反射挂）、`MainForm.Deactivate`（模态选择窗打开时主窗体失焦）
@@ -59,7 +61,7 @@
 对话里直接点 **`一键部署zh-display插件.bat`** 文件卡片 → UAC 点「是」。
 bat 自提权、只拷 `zh-display-cn.cs` 一个文件、打印源/目标字节数、10 秒倒计时自动重启 MP。
 
-1. 核对打印的 **目标 35,707 字节** 与源码一致（不一致说明没拷成功）。
+1. 核对打印的 **目标 36,459 字节** 与源码一致（不一致说明没拷成功）。
 2. 完全退出 Mission Planner 再启动（插件只在启动时编译，热替换不生效）。
 3. 验证：飞行数据页「快速」栏无英文项；双击任一快速栏项，Display This 里显示
    「原字段名（中文名）」且各列不重叠，勾选后快速栏数值仍正常（不能被除 100 或错位）。

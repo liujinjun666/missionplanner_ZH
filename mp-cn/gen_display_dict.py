@@ -291,6 +291,11 @@ namespace ZhDisplayCn
 @@DICT@@
         };
 
+        // WM_SETREDRAW：批量改几百个控件时禁止重绘，改完一次性 Update，避免打开窗口卡两秒/白条
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+        const int WM_SETREDRAW = 0x000B;
+
         public override bool Init() { return true; }
 
         public override bool Loaded()
@@ -450,10 +455,9 @@ namespace ZhDisplayCn
                 int col = i / bestRows;
                 int row = i % bestRows;
                 if (col >= bestCols) col = bestCols - 1;
-                Size sz = new Size(bestW[col], rowH);
-                Point loc = new Point(colX[col], 2 + row * rowH);
-                if (cb.Size != sz) cb.Size = sz;
-                if (cb.Location != loc) cb.Location = loc;
+                // 一次 Bounds 赋值代替 Size + Location 两次，减少一半布局/重绘触发
+                Rectangle rc = new Rectangle(colX[col], 2 + row * rowH, bestW[col], rowH);
+                if (cb.Bounds != rc) cb.Bounds = rc;
             }
             f.AutoScrollMinSize = new Size(x + 4, bestRows * rowH + 10);
         }
@@ -462,7 +466,7 @@ namespace ZhDisplayCn
         static void TranslateSelectForm(Form f)
         {
             if (f == null || f.IsDisposed) return;
-            // 一窗只处理一次（Tag 标记），避免 4Hz 反复 MeasureText 重排
+            // 一窗只处理一次（Tag 标记）
             if (f.Tag != null && f.Tag.ToString() == "zhdisplay") return;
             try
             {
@@ -473,28 +477,39 @@ namespace ZhDisplayCn
                     if (cb != null) boxes.Add(cb);
                 }
                 if (boxes.Count == 0) return;
-                // 整批处理挂起布局：否则 500 个控件逐个改属性会反复触发布局/重绘，打开窗口时明显卡顿
-                f.SuspendLayout();
+                // 禁止重绘 + 挂起布局：整批改完一次性画，避免几百次重绘把 ShowDialog 卡住
+                IntPtr hwnd = f.Handle;
+                SendMessage(hwnd, WM_SETREDRAW, IntPtr.Zero, IntPtr.Zero);
                 try
                 {
-                    // 先关 AutoSize，改文本时不再逐个撑开重排
-                    foreach (CheckBox cb in boxes)
-                        if (cb.AutoSize) cb.AutoSize = false;
-                    foreach (CheckBox cb in boxes)
+                    f.SuspendLayout();
+                    try
                     {
-                        string t = cb.Text;
-                        if (string.IsNullOrEmpty(t)) continue;
-                        // 幂等：已含「（…）」格式则跳过
-                        if (t.EndsWith("）") && t.IndexOf('（') >= 0) continue;
-                        if (HasChinese(t)) continue;   // 自定义字段名等已有中文的不动
-                        string zh;
-                        if (!FieldZh.TryGetValue(cb.Name, out zh)) continue;
-                        string nt = cb.Name + "（" + zh + "）";
-                        if (cb.Text != nt) cb.Text = nt;
+                        // 先关 AutoSize，改文本时不再逐个撑开重排
+                        foreach (CheckBox cb in boxes)
+                            if (cb.AutoSize) cb.AutoSize = false;
+                        foreach (CheckBox cb in boxes)
+                        {
+                            string t = cb.Text;
+                            if (string.IsNullOrEmpty(t)) continue;
+                            // 幂等：已含「（…）」格式则跳过
+                            if (t.EndsWith("）") && t.IndexOf('（') >= 0) continue;
+                            if (HasChinese(t)) continue;   // 自定义字段名等已有中文的不动
+                            string zh;
+                            if (!FieldZh.TryGetValue(cb.Name, out zh)) continue;
+                            string nt = cb.Name + "（" + zh + "）";
+                            if (cb.Text != nt) cb.Text = nt;
+                        }
+                        RelayoutSelectForm(f, boxes);
                     }
-                    RelayoutSelectForm(f, boxes);
+                    finally { f.ResumeLayout(false); }
                 }
-                finally { f.ResumeLayout(false); }
+                finally
+                {
+                    SendMessage(hwnd, WM_SETREDRAW, (IntPtr)1, IntPtr.Zero);
+                    f.Invalidate(true);
+                    f.Update();
+                }
                 f.Tag = "zhdisplay";
             }
             catch { }
