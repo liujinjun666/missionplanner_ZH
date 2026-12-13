@@ -1,4 +1,4 @@
-// zh-output.cs —— 输出通道显示控件 v1.0
+// zh-output.cs —— 输出通道显示控件 v1.1
 //
 // 用途：读取飞控参数判断机型，按 ArduPilot 官网「电机顺序图」绘制对应框架图，
 //       在图上每个电机 / 舵面位置显示该通道的实时输出量，并叠加运转动图
@@ -37,7 +37,7 @@ namespace ZhOutput
     public class ZhOutputPlugin : MissionPlanner.Plugin.Plugin
     {
         public override string Name { get { return "ZhOutput"; } }
-        public override string Version { get { return "1.0"; } }
+        public override string Version { get { return "1.1"; } }
         public override string Author { get { return "local"; } }
 
         const int PW = 640;
@@ -53,7 +53,6 @@ namespace ZhOutput
         static readonly Color C_CW = Color.FromArgb(51, 204, 51);      // 官网 CW 绿
         static readonly Color C_CCW = Color.FromArgb(0, 184, 230);     // 官网 CCW 蓝
         static readonly Color C_NYT = Color.FromArgb(96, 80, 127);     // 官网 NYT 紫
-        static readonly Color C_ARM = Color.FromArgb(96, 80, 127);     // 机臂
         static readonly Color C_SERVO = Color.FromArgb(224, 176, 92);  // 舵面/油门节点
         // 参考 MP「机架类型」页构型图：蓝色实心剪影 + 亮蓝点描边 + 绿色中心块 + 黄色桨叶弧
         static readonly Color C_BODY = Color.FromArgb(28, 126, 205);
@@ -410,7 +409,7 @@ namespace ZhOutput
             p.BorderStyle = BorderStyle.FixedSingle;
 
             title = new Label();
-            title.Text = "输出通道显示 v1.0";
+            title.Text = "输出通道显示 v1.1";
             title.Font = FONT_TITLE;
             title.Location = new Point(10, 7);
             title.Size = new Size(360, 22);
@@ -830,6 +829,63 @@ namespace ZhOutput
             else { x = 0.30f; y = -0.86f; }
         }
 
+        // ───────── 复合翼专用：参考用户给的 QuadPlane 平面布局图 ─────────
+        const float QP_ARM_X = 0.48f;   // 两条纵向机臂的横向位置（乘 RX）
+        const float QP_ARM_Y = 0.86f;   // 前后端电机的纵向位置（乘 RY）
+
+        // 电机严格左右镜像、前后等高：1 右前 / 2 左后 / 3 左前 / 4 右后（与官网 QUAD X 象限一致）
+        static void QuadMotorPoint(int num, int total, out float x, out float y)
+        {
+            if (total <= 4 || num <= 4)
+            {
+                switch (num)
+                {
+                    case 1: x = QP_ARM_X; y = -QP_ARM_Y; break;
+                    case 2: x = -QP_ARM_X; y = QP_ARM_Y; break;
+                    case 3: x = -QP_ARM_X; y = -QP_ARM_Y; break;
+                    default: x = QP_ARM_X; y = QP_ARM_Y; break;
+                }
+                return;
+            }
+            // 6 / 8 电机：左右两条机臂上均匀前后排布，仍然镜像对称
+            int perSide = (total + 1) / 2;
+            bool left = num > perSide;
+            int k = left ? num - perSide - 1 : num - 1;
+            float step = perSide > 1 ? (2f * QP_ARM_Y) / (perSide - 1) : 0f;
+            x = (left ? -1f : 1f) * QP_ARM_X;
+            y = perSide > 1 ? -QP_ARM_Y + k * step : 0f;
+        }
+
+        // 复合翼舵面：主翼后缘 / 平尾，左右镜像，避开纵向机臂
+        static void QuadPlanePoint(int f, int idx, out float x, out float y)
+        {
+            bool right = (idx % 2) == 1;
+            float sx = right ? 1f : -1f;
+            x = 0f; y = 0f;
+            switch (f)
+            {
+                case 4: case 24: case 25: case 2: case 3:
+                case 16: case 17: case 86: case 87:
+                case 77: case 78:
+                    x = sx * 0.78f; y = 0.16f; break;
+                case 19: case 79: x = -0.36f; y = 0.70f; break;
+                case 21: case 80: x = 0.36f; y = 0.70f; break;
+                case 26: x = 0f; y = -0.72f; break;
+                case 29: x = 0f; y = 0.34f; break;
+                case 41: case 75: case 76: x = sx * 0.48f; y = -0.86f; break;
+                default: x = sx * 0.78f; y = 0.16f; break;
+            }
+        }
+
+        static void QuadThrottlePoint(int f, out float x, out float y)
+        {
+            if (f == 73) { x = -0.30f; y = -0.30f; }
+            else if (f == 74) { x = 0.30f; y = -0.30f; }
+            else if (f == 81) { x = 0f; y = 0.40f; }
+            else if (f == 30 || f == 67 || f == 69) { x = -0.26f; y = 0.40f; }
+            else { x = -0.34f; y = -0.44f; }
+        }
+
         void BuildNodes()
         {
             nodes.Clear();
@@ -874,9 +930,8 @@ namespace ZhOutput
                     n.Dir = hit.Dir; n.Layer = hit.Layer;
                     if (isQuadPlane)
                     {
-                        // 复合翼：升力电机装在机翼上，不按多旋翼 X 框架摆到对角线
-                        n.X = hit.X * 0.62f;
-                        n.Y = hit.Y * 0.22f - 0.08f;
+                        // 复合翼：按参考图，升力电机固定在两条纵向机臂的前后端（左右镜像、前后等高）
+                        QuadMotorPoint(mi, nMotor, out n.X, out n.Y);
                     }
                     else { n.X = hit.X; n.Y = hit.Y; }
                     n.Label = FuncName(f);
@@ -886,7 +941,9 @@ namespace ZhOutput
                 {
                     int idx = seen.ContainsKey(f) ? seen[f] : 0;
                     seen[f] = idx + 1;
-                    float x, y; PlanePoint(f, idx, out x, out y);
+                    float x, y;
+                    if (isQuadPlane) QuadPlanePoint(f, idx, out x, out y);
+                    else PlanePoint(f, idx, out x, out y);
                     Node n = new Node();
                     n.Ch = ch; n.Func = f; n.Kind = 1; n.Num = 0;
                     n.X = x; n.Y = y; n.Label = FuncName(f);
@@ -894,7 +951,9 @@ namespace ZhOutput
                 }
                 else if (IsThrottle(f))
                 {
-                    float x, y; ThrottlePoint(f, out x, out y);
+                    float x, y;
+                    if (isQuadPlane) QuadThrottlePoint(f, out x, out y);
+                    else ThrottlePoint(f, out x, out y);
                     Node n = new Node();
                     n.Ch = ch; n.Func = f; n.Kind = 2; n.Num = 0;
                     n.X = x; n.Y = y; n.Label = FuncName(f);
@@ -1052,38 +1111,42 @@ namespace ZhOutput
             if (w < 100 || h < 100) return;
             float R = Math.Min(w * 0.42f, h * 0.38f);
             float cx = w / 2f, cy = h / 2f - 4f;
+            // 复合翼用独立的横/纵尺度，才能像参考图一样机身画满、机翼横展、四电机对称
+            float RX = isQuadPlane ? w * 0.42f : R;
+            float RY = isQuadPlane ? h * 0.44f : R;
 
-            // 构型图：蓝色实心剪影 + 绿色中心块（参考 MP 机架类型页图标）
-            if (isPlaneLike) DrawPlaneOutline(g, cx, cy, R, Color.Empty, Color.Empty);
+            if (isQuadPlane) DrawQuadPlaneFrame(g, cx, cy, RX, RY);
+            else if (isPlaneLike) DrawPlaneOutline(g, cx, cy, R, Color.Empty, Color.Empty);
             else DrawCopterBody(g, cx, cy, R, Color.Empty);
 
-            // 机臂：细亮蓝线，只有纯多旋翼画（复合翼升力电机在机翼上，不拉中心对角线）
+            // 机臂：细亮蓝线，只有纯多旋翼画（复合翼纵向机臂在 DrawQuadPlaneFrame 里画）
             if (isCopter)
             {
                 for (int i = 0; i < nodes.Count; i++)
                 {
                     Node n = nodes[i];
                     if (n.Kind != 0) continue;
-                    float x = cx + n.X * R, y = cy + n.Y * R;
+                    float x = cx + n.X * RX, y = cy + n.Y * RY;
                     using (Pen p = new Pen(C_BODY_EDGE, 3f))
                         g.DrawLine(p, cx, cy, x, y);
                 }
             }
 
-            // 节点：旋向虚线弧 / 舵面 / 油门 + 朝外的一行输出量标签
+            // 节点：旋向虚线弧 / 桨叶 / 舵面 / 油门 + 朝外的一行输出量标签
             for (int i = 0; i < nodes.Count; i++)
             {
                 Node n = nodes[i];
                 float pwm = outVal[n.Ch];
                 float pct = Pct(n.Ch, pwm);
-                float x = cx + n.X * R, y = cy + n.Y * R;
+                float x = cx + n.X * RX, y = cy + n.Y * RY;
                 if (n.Kind == 0)
                 {
-                    if (n.Layer == 1) { x += R * 0.10f; y += R * 0.10f; }
-                    DrawMotor(g, x, y, R * 0.150f, cy, n, pwm, pct);
+                    if (n.Layer == 1 && !isQuadPlane) { x += R * 0.10f; y += R * 0.10f; }
+                    if (isQuadPlane) DrawQuadMotor(g, x, y, RX, RY, cy, n, pwm, pct);
+                    else DrawMotor(g, x, y, R * 0.150f, cy, n, pwm, pct);
                 }
-                else if (n.Kind == 1) DrawServo(g, x, y, R * 0.085f, cy, n, pwm, pct);
-                else DrawThrottle(g, x, y, R * 0.095f, cy, n, pwm, pct);
+                else if (n.Kind == 1) DrawServo(g, x, y, RY * 0.08f, cy, n, pwm, pct);
+                else DrawThrottle(g, x, y, RY * 0.09f, cy, n, pwm, pct);
             }
         }
 
@@ -1163,6 +1226,85 @@ namespace ZhOutput
                 using (SolidBrush hb = new SolidBrush(C_HUB))
                     g.FillRectangle(hb, cx - s, cy - s, s * 2f, s * 2f);
             }
+        }
+
+        // 复合翼：只参考用户给的 QuadPlane 平面图的「布局」（机身/主翼/平尾/两条纵向机臂/对称四电机），
+        // 视觉仍是 MP 构型图风格：蓝色实心剪影 + 亮蓝点描边 + 绿色中心块
+        void DrawQuadPlaneFrame(Graphics g, float cx, float cy, float RX, float RY)
+        {
+            using (SolidBrush body = new SolidBrush(C_BODY))
+            using (Pen edge = new Pen(C_BODY_EDGE, 1.6f))
+            using (Pen arm = new Pen(C_BODY_EDGE, 3f))
+            {
+                edge.DashStyle = DashStyle.Dot;
+                // 机身：细长椭圆（机头朝上）
+                g.FillEllipse(body, cx - RX * 0.10f, cy - RY * 0.95f, RX * 0.20f, RY * 1.45f);
+                g.DrawEllipse(edge, cx - RX * 0.10f, cy - RY * 0.95f, RX * 0.20f, RY * 1.45f);
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    // 主翼：左右镜像，圆角翼尖（AddCurve 收圆，不用硬折角）
+                    PointF[] wing = {
+                        new PointF(cx + s * RX * 0.11f, cy - RY * 0.10f),
+                        new PointF(cx + s * RX * 0.96f, cy - RY * 0.06f),
+                        new PointF(cx + s * RX * 1.00f, cy + RY * 0.06f),
+                        new PointF(cx + s * RX * 0.96f, cy + RY * 0.14f),
+                        new PointF(cx + s * RX * 0.11f, cy + RY * 0.16f) };
+                    using (GraphicsPath gp = new GraphicsPath())
+                    {
+                        gp.AddLine(wing[0], wing[1]);
+                        gp.AddCurve(new PointF[] { wing[1],
+                            new PointF(cx + s * RX * 1.02f, cy + RY * 0.04f), wing[3] });
+                        gp.AddLine(wing[3], wing[4]);
+                        gp.AddLine(wing[4], wing[0]);
+                        g.FillPath(body, gp);
+                        g.DrawPath(edge, gp);
+                    }
+                    // 平尾
+                    PointF[] tail = {
+                        new PointF(cx + s * RX * 0.09f, cy + RY * 0.72f),
+                        new PointF(cx + s * RX * 0.50f, cy + RY * 0.72f),
+                        new PointF(cx + s * RX * 0.50f, cy + RY * 0.83f),
+                        new PointF(cx + s * RX * 0.09f, cy + RY * 0.83f) };
+                    g.FillPolygon(body, tail);
+                    g.DrawPolygon(edge, tail);
+                    // 纵向机臂：构型图风格的细亮蓝线，端点即电机位置
+                    float ax = cx + s * RX * QP_ARM_X;
+                    g.DrawLine(arm, ax, cy - RY * QP_ARM_Y, ax, cy + RY * QP_ARM_Y);
+                }
+                // 机身中部绿色中心块
+                using (SolidBrush hb = new SolidBrush(C_HUB))
+                    g.FillRectangle(hb, cx - RX * 0.035f, cy - RY * 0.035f, RX * 0.07f, RY * 0.07f);
+            }
+        }
+
+        // 复合翼电机：仍是 MP 构型图风格（蓝底圆 + 绿/蓝虚线旋向弧 + 黄色旋转弧 + 绿中心块），
+        // 只有「位置」按参考布局对称摆放到两条纵向机臂端点
+        void DrawQuadMotor(Graphics g, float x, float y, float RX, float RY, float cy,
+            Node n, float pwm, float pct)
+        {
+            float r = RX * 0.115f;
+            Color dirC = n.Dir > 0 ? C_CW : (n.Dir < 0 ? C_CCW : C_NYT);
+            bool alive = pwm > 0f;
+            using (SolidBrush br = new SolidBrush(Color.FromArgb(46, C_BODY.R, C_BODY.G, C_BODY.B)))
+                g.FillEllipse(br, x - r, y - r, r * 2f, r * 2f);
+            float start = n.Dir > 0 ? 25f : 155f;
+            using (Pen p = new Pen(dirC, 2.8f))
+            {
+                p.DashStyle = DashStyle.Dash;
+                g.DrawArc(p, x - r, y - r, r * 2f, r * 2f, start, 300f);
+            }
+            float ang = (spin[n.Ch] * (n.Dir >= 0 ? 1f : -1f) * 57.3f + n.Num * 40f) % 360f;
+            using (Pen p2 = new Pen(Color.FromArgb(alive ? 220 : 55, C_PROP.R, C_PROP.G, C_PROP.B), 3.2f))
+            {
+                g.DrawArc(p2, x - r * 0.66f, y - r * 0.66f, r * 1.32f, r * 1.32f, ang, 95f);
+                g.DrawArc(p2, x - r * 0.66f, y - r * 0.66f, r * 1.32f, r * 1.32f, (ang + 180f) % 360f, 95f);
+            }
+            using (SolidBrush br = new SolidBrush(C_HUB))
+                g.FillEllipse(br, x - r * 0.20f, y - r * 0.20f, r * 0.40f, r * 0.40f);
+            Text(g, n.Num.ToString(), FONT_TINY, MP_BTN_TEXT, x, y - 6f, true);
+            float ox = x + (n.X >= 0 ? 1f : -1f) * RX * 0.34f;
+            string s = "CH" + n.Ch + " " + (alive ? ((int)pwm + "·" + pct.ToString("0") + "%") : "—");
+            NodeText(g, ox, y, RX * 0.06f, cy, s, alive ? MP_BTN_TOP : themeSub);
         }
 
         void DrawMotor(Graphics g, float x, float y, float r, float cy, Node n, float pwm, float pct)
