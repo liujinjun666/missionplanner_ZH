@@ -1299,27 +1299,30 @@ namespace ZhOutput
                     Node n = nodes[i];
                     if (n.Kind != 0) continue;
                     float x = cx + n.X * R * 0.73f, y = cy + n.Y * R * 0.73f;
-                    Color dc = n.Dir > 0 ? C_HUB : (n.Dir < 0 ? C_CCW : C_NYT);
-                    // 虚框改为带尾巴的细小箭头（细线尾 + 小箭头尖），沿圆周每 18° 一个按旋转方向排列
+                    Color dc = n.Dir > 0 ? C_CW : (n.Dir < 0 ? C_CCW : C_NYT);
+                    // 旋向圈照 MP 机架类型页：两段粗圆弧 + 末端大三角箭头尖（对角缺口）
                     float dir = n.Dir >= 0 ? 1f : -1f;
-                    using (Pen ap = new Pen(dc, 4f))
+                    float arcW = r * 0.12f;
+                    using (Pen arcPen = new Pen(dc, arcW))
                     using (SolidBrush ab = new SolidBrush(dc))
                     {
-                        for (int a = 0; a < 360; a += 18)
+                        for (int k = 0; k < 2; k++)
                         {
-                            float rad = a * 3.14159265f / 180f;
-                            float ca = (float)Math.Cos(rad), sa = (float)Math.Sin(rad);
+                            float st = 10f + k * 180f;
+                            float sw = 130f;
+                            g.DrawArc(arcPen, x - r, y - r, r * 2f, r * 2f, st, sw);
+                            // CW 尖在弧末端（顺时针），CCW 尖在弧起点（逆时针）
+                            float aa = dir > 0 ? st + sw : st;
+                            float ar = aa * 3.14159265f / 180f;
+                            float ca = (float)Math.Cos(ar), sa = (float)Math.Sin(ar);
                             float tx = dir * -sa, ty = dir * ca;
                             float nx = -ty, ny = tx;
                             float px = x + r * ca, py = y + r * sa;
-                            float L = r * 0.28f, Wd = r * 0.10f;
-                            float bx = px - tx * L * 0.5f, by = py - ty * L * 0.5f;
-                            float tipX = px + tx * L * 0.5f, tipY = py + ty * L * 0.5f;
-                            g.DrawLine(ap, bx, by, tipX - tx * L * 0.30f, tipY - ty * L * 0.30f);
+                            float HL = r * 0.30f, HW = r * 0.17f;
                             PointF[] tri = {
-                                new PointF(tipX, tipY),
-                                new PointF(tipX - tx * L * 0.34f + nx * Wd, tipY - ty * L * 0.34f + ny * Wd),
-                                new PointF(tipX - tx * L * 0.34f - nx * Wd, tipY - ty * L * 0.34f - ny * Wd) };
+                                new PointF(px + tx * HL * 0.6f, py + ty * HL * 0.6f),
+                                new PointF(px - tx * HL * 0.4f + nx * HW, py - ty * HL * 0.4f + ny * HW),
+                                new PointF(px - tx * HL * 0.4f - nx * HW, py - ty * HL * 0.4f - ny * HW) };
                             g.FillPolygon(ab, tri);
                         }
                     }
