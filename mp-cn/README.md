@@ -56,12 +56,27 @@
   **不碰 `DataBindings` 的数值换算**，避免历史上「除 100 误伤全栏」的 bug。
 - 保留通用缩写 `GPS` / `QNH` 等不强行翻译。
 
+## 航点命令下拉（飞行计划页 Cmd 列）
+
+按用户 2026-12-13 要求，命令下拉也用「原名称（中文）」格式，如 `WAYPOINT（航点）`、`TAKEOFF（起飞）`。
+
+**只改绘制、绝不改值**：查官方 `FlightPlanner.cs`（commit `980d2b8`）确认，命令列是
+`DataGridViewComboBoxCell`，MP 大量用 `ComboBox.Text` / `Value.ToString()` 做字符串反查
+（`getCmdID(...)`、`ChangeColumnHeader(...)`、`== "TAKEOFF"` / `"LAND"` / `"DO_DIGICAM_CONTROL"` / `"UNKNOWN"`），
+把项文本改成中文会让任务写入、列头、起飞/降落判断全部失效（同项目「翻译铁律」）。
+因此实现为：`HookPlanner()` 找 `Commands` DataGridView 挂 `EditingControlShowing`，
+识别命令列（Items 含 `WAYPOINT`）后设 `DrawMode.OwnerDrawFixed` + `DropDownWidth=280`，
+在 `DrawItem` 里用 `CmdZh`（62 条 MAV_CMD 名 → 中文）绘制 `原名（中文）`，
+`e.DrawBackground()` 保持主题原配色。单元格值、下拉项、写入任务的命令名全部保持英文。
+
+飞行计划页懒加载：`mf.ControlAdded` 事件触发挂钩 + 1Hz Loop 只在未挂上时轻试一次，挂上后空转。
+
 ## 部署
 
 对话里直接点 **`一键部署zh-display插件.bat`** 文件卡片 → UAC 点「是」。
 bat 自提权、只拷 `zh-display-cn.cs` 一个文件、打印源/目标字节数、10 秒倒计时自动重启 MP。
 
-1. 核对打印的 **目标 36,459 字节** 与源码一致（不一致说明没拷成功）。
+1. 核对打印的 **目标 42,499 字节** 与源码一致（不一致说明没拷成功）。
 2. 完全退出 Mission Planner 再启动（插件只在启动时编译，热替换不生效）。
 3. 验证：飞行数据页「快速」栏无英文项；双击任一快速栏项，Display This 里显示
    「原字段名（中文名）」且各列不重叠，勾选后快速栏数值仍正常（不能被除 100 或错位）。

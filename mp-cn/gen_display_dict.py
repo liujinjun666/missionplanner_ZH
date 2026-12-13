@@ -291,6 +291,75 @@ namespace ZhDisplayCn
 @@DICT@@
         };
 
+        // 航点命令（MAV_CMD 名）→ 中文。只用于「绘制时」追加括号注释，
+        // 绝不改下拉项的值：MP 用命令名文本反查 ID（getCmdID / ChangeColumnHeader /
+        // == "TAKEOFF" 等），改值会让任务写入与列头全部失效（见项目翻译铁律）。
+        static readonly Dictionary<string, string> CmdZh = new Dictionary<string, string>
+        {
+            {"WAYPOINT", "航点"},
+            {"SPLINE_WAYPOINT", "样条航点"},
+            {"LOITER_UNLIM", "无限悬停"},
+            {"LOITER_TURN", "盘旋悬停"},
+            {"LOITER_TIME", "定时悬停"},
+            {"RETURN_TO_LAUNCH", "返航"},
+            {"LAND", "降落"},
+            {"TAKEOFF", "起飞"},
+            {"CONTINUE_AND_CHANGE_ALT", "继续并改高度"},
+            {"MISSION_START", "任务开始"},
+            {"NAV_DELAY", "导航延时"},
+            {"DO_JUMP", "跳转航点"},
+            {"DO_SET_ROI", "设置兴趣点"},
+            {"DO_CHANGE_SPEED", "改变速度"},
+            {"DO_SET_HOME", "设置家位置"},
+            {"DO_SET_SERVO", "设置舵机"},
+            {"DO_SET_RELAY", "设置继电器"},
+            {"DO_REPEAT_SERVO", "重复舵机"},
+            {"DO_REPEAT_RELAY", "重复继电器"},
+            {"DO_DIGICAM_CONTROL", "相机控制"},
+            {"DO_CAM_TRIGG_DIST", "定距拍照"},
+            {"DO_SET_CAM_TRIGG_DIST", "设置定距拍照"},
+            {"DO_SET_CAM_TRIGG_INTERVAL", "设置定时拍照"},
+            {"DO_GRIPPER", "夹爪"},
+            {"DO_GUIDED_LIMITS", "引导限制"},
+            {"DO_AUTOTUNE_ENABLE", "自动调参使能"},
+            {"DO_SET_RESUME_REPEAT_DIST", "设置恢复重复距离"},
+            {"DO_MOUNT_CONTROL", "云台控制"},
+            {"DO_SET_MODE", "设置模式"},
+            {"CONDITION_DELAY", "条件延时"},
+            {"CONDITION_DISTANCE", "条件距离"},
+            {"CONDITION_CHANGE_ALT", "条件改高度"},
+            {"CONDITION_YAW", "条件偏航"},
+            {"DO_LAND_START", "降落起始"},
+            {"DO_GO_AROUND", "复飞"},
+            {"DO_AUX_FUNCTION", "辅助功能"},
+            {"DO_ENGINE_CONTROL", "发动机控制"},
+            {"DO_PARACHUTE", "开伞"},
+            {"DO_SPRAYER", "喷洒"},
+            {"DO_SET_ACTUATOR", "设置作动器"},
+            {"DO_FENCE_ENABLE", "围栏使能"},
+            {"DO_RALLY_LAND", "集结点降落"},
+            {"DO_INVERTED_FLIGHT", "倒飞"},
+            {"DO_VTOL_TRANSITION", "VTOL 过渡"},
+            {"NAV_WAYPOINT", "航点"},
+            {"NAV_TAKEOFF", "起飞"},
+            {"NAV_LAND", "降落"},
+            {"NAV_LOITER_UNLIM", "无限悬停"},
+            {"NAV_LOITER_TURNS", "盘旋悬停"},
+            {"NAV_LOITER_TIME", "定时悬停"},
+            {"NAV_RETURN_TO_LAUNCH", "返航"},
+            {"NAV_CONTINUE_AND_CHANGE_ALT", "继续并改高度"},
+            {"NAV_SPLINE_WAYPOINT", "样条航点"},
+            {"NAV_PAYLOAD_PLACE", "投放载荷"},
+            {"NAV_SET_YAW_SPEED", "设置偏航速度"},
+            {"UNKNOWN", "未知"},
+            {"DO_SET_ROI_LOCATION", "设置兴趣点位置"},
+            {"DO_SET_ROI_WPNEXT_OFFSET", "设置下一点兴趣点偏移"},
+            {"DO_SET_ROI_SYSID", "设置兴趣点系统"},
+            {"DO_SET_MISSION_CURRENT", "设置当前任务项"},
+            {"DO_SET_REVERSE", "设置倒退"},
+            {"DO_SET_ROI_NONE", "清除兴趣点"},
+        };
+
         // WM_SETREDRAW：批量改几百个控件时禁止重绘，改完一次性 Update，避免打开窗口卡两秒/白条
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
@@ -515,7 +584,6 @@ namespace ZhDisplayCn
             catch { }
         }
 
-        // quick=false 时只做轻量的选择窗检查；递归扫主窗体控件树每 5 次 Loop 才做一次
         // 挂一次事件：快速栏页显示/加控件/切页签、主窗体失焦（模态选择窗打开）时即时翻译
         bool hooked;
 
@@ -540,8 +608,10 @@ namespace ZhDisplayCn
                 }
                 Form fm = mf as Form;
                 if (fm != null) fm.Deactivate += OnMainDeactivate;
+                mf.ControlAdded += OnMainControlAdded;
                 hooked = true;
                 OnQuickChanged(null, EventArgs.Empty);   // 启动时立即译一次
+                HookPlanner();                          // 飞行计划页可能已加载
             }
             catch { }
         }
@@ -572,9 +642,72 @@ namespace ZhDisplayCn
             catch { }
         }
 
+        // ───────── 飞行计划页：航点命令下拉加「原名（中文）」注释（只改绘制，不改值）─────────
+        bool plannerHooked;
+
+        void HookPlanner()
+        {
+            if (plannerHooked) return;
+            try
+            {
+                Control mf = Host.MainForm;
+                if (mf == null || mf.IsDisposed) return;
+                DataGridView dgv = FindByName(mf, "Commands") as DataGridView;
+                if (dgv == null) return;
+                dgv.EditingControlShowing += OnEditingControlShowing;
+                plannerHooked = true;
+            }
+            catch { }
+        }
+
+        void OnMainControlAdded(object sender, ControlEventArgs e)
+        {
+            if (!plannerHooked) HookPlanner();
+        }
+
+        void OnEditingControlShowing(object sender, DataGridViewEditingControlShowingEventArgs e)
+        {
+            try
+            {
+                ComboBox cb = e.Control as ComboBox;
+                if (cb == null) return;
+                // 只认命令列（Items 里含 WAYPOINT），不碰 Frame 等其他下拉列
+                bool isCmd = false;
+                foreach (object it in cb.Items)
+                {
+                    if (it != null && it.ToString() == "WAYPOINT") { isCmd = true; break; }
+                }
+                if (!isCmd) return;
+                cb.DrawMode = DrawMode.OwnerDrawFixed;
+                cb.DrawItem -= OnDrawCmd;
+                cb.DrawItem += OnDrawCmd;
+                cb.DropDownWidth = 280;
+            }
+            catch { }
+        }
+
+        void OnDrawCmd(object sender, DrawItemEventArgs e)
+        {
+            try
+            {
+                if (e.Index < 0) return;
+                ComboBox cb = sender as ComboBox;
+                if (cb == null) return;
+                string name = cb.Items[e.Index].ToString();
+                string zh;
+                if (!CmdZh.TryGetValue(name, out zh)) zh = "";
+                string text = zh.Length > 0 ? name + "（" + zh + "）" : name;
+                e.DrawBackground();
+                using (SolidBrush br = new SolidBrush(e.ForeColor))
+                    e.Graphics.DrawString(text, e.Font, br, e.Bounds.X + 2, e.Bounds.Y + 1);
+                e.DrawFocusRectangle();
+            }
+            catch { }
+        }
+
         public override bool Loop()
         {
-            // 仅在事件尚未挂上时（页面晚加载）做一次极轻重试；挂上后完全空转
+            // 仅在事件尚未挂上时（页面晚加载）做极轻重试；挂上后完全空转
             try
             {
                 if (!hooked)
@@ -582,6 +715,10 @@ namespace ZhDisplayCn
                     Control mf = Host.MainForm;
                     if (mf != null && !mf.IsDisposed)
                         mf.BeginInvoke((Action)HookOnce);
+                }
+                else if (!plannerHooked)
+                {
+                    HookPlanner();   // 飞行计划页懒加载，1Hz 只试到挂上为止
                 }
             }
             catch { }
