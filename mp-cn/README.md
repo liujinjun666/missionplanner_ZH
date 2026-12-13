@@ -1,0 +1,53 @@
+# MP 中文化模块（mp-cn/）
+
+运行时插件路线：**官方 exe 逐字节不动**，MP 启动时由 Roslyn 编译 `plugins\*.cs`，
+只在显示层做文本替换，不改数据源、不写任何飞控参数。
+
+## 插件清单
+
+| 文件 | 作用 |
+|---|---|
+| `zh-brand.cs` | 窗口标题追加「- MP中文调参版（亿展刘工）」、隐藏帮助页更新按钮 |
+| `zh-menu-cn.cs` | 飞行数据/飞行计划页地图右键菜单汉化（英文原文精确替换） |
+| `zh-quickview-rf.cs` | 快速栏测距仪 `RangeFinderN (cm)` → 「测距仪N (m)」，显示层厘米÷米换算 |
+| **`zh-display-cn.cs`（v1.0）** | **快速栏英文项全汉化 + Display This 选择窗「中文名（原名）」** |
+
+## zh-display-cn.cs v1.0
+
+按用户 2026-12-13 要求：
+
+1. **快速栏**：`QuickView.desc` 里未显示中文的项全部汉化，格式照官方已有中文项
+   （中文名 + 原单位后缀，如 `Altitude (m)` → `高度 (m)`、`Time in Air (min.sec)` →
+   `飞行时间 (min.sec)`、`ch3percent` → `通道3百分比`、`esc5_volt` → `电调5电压`）。
+2. **Display This 选择窗**（双击快速栏项弹出，`Name="select"`）：每个 CheckBox 文本改为
+   **「中文名（原字段名）」**，例如 `电池温度（battery_temp）`、`电调5转速（esc5_rpm）`。
+
+实现要点：
+
+- 字段名从 `QuickView` 的 `number` 绑定 `BindingMemberInfo.BindingField` 取，兜底 `Tag`；
+  选择窗用 `CheckBox.Name`（源码里 `Name = fields[i].name`，即原字段名）。
+- 字典 `FieldZh` 由 **`gen_display_dict.py`** 从交接包缓存的官方 `CurrentState.cs` 解析
+  （`[DisplayText]` + 数值属性），**显式表 + 规则化**生成，覆盖 **516 个字段**。
+  重新生成：`python mp-cn/gen_display_dict.py`（产出 UTF-8 + LF 的 `.cs`）。
+- 幂等：快速栏 `desc` 已含中文则跳过（保护测距仪插件的「测距仪N (m)」）；
+  选择窗文本已含全角「（…）」或已含中文则跳过。
+- `loopratehz = 4`（选择窗是模态对话框，打开后要尽快补译）；只做文本替换，
+  **不碰 `DataBindings` 的数值换算**，避免历史上「除 100 误伤全栏」的 bug。
+- 保留通用缩写 `GPS` / `QNH` 等不强行翻译。
+
+## 部署
+
+对话里直接点 **`一键部署zh-display插件.bat`** 文件卡片 → UAC 点「是」。
+bat 自提权、只拷 `zh-display-cn.cs` 一个文件、打印源/目标字节数、10 秒倒计时自动重启 MP。
+
+1. 核对打印的 **目标 28,756 字节** 与源码一致（不一致说明没拷成功）。
+2. 完全退出 Mission Planner 再启动（插件只在启动时编译，热替换不生效）。
+3. 验证：飞行数据页「快速」栏无英文项；双击任一快速栏项，Display This 里显示
+   「中文名（原名）」，且勾选后快速栏数值仍正常（不能被除 100 或错位）。
+4. 面板/翻译不生效：`C:\ProgramData\Mission Planner\zh_plugin_errors.txt` 看 Roslyn 报错原文。
+
+## 打包提醒
+
+出 MSI 时 `04_打包工程` 脚本的 `must` 清单需补 `zh-display-cn.cs`
+（交接说明第 223 行：「脚本的 must 清单若新增插件要手动补进去」）。
+调试期只本地提交，不 push。

@@ -1,0 +1,427 @@
+# -*- coding: utf-8 -*-
+"""
+生成 mp-cn/zh-display-cn.cs（快速栏 / Display This 中文化插件）。
+
+数据来源：交接包缓存的官方 CurrentState.cs（v1.3.9679 对应版本）
+  - [DisplayText("...")] 与 public 数值属性名 -> 字段名集合
+  - 字段名 -> 中文名：显式表 + 规则化生成，覆盖约 500 个字段
+产出：一个自带字典的运行时插件 .cs（UTF-8 + LF）
+
+用法：python gen_display_dict.py
+"""
+import re
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SRC = os.path.join(HERE, '..', '.workbuddy', 'MP中文化_交接包_1.3.9679.3015',
+                   '06_关键源码缓存', 'CurrentState.cs')
+OUT = os.path.join(HERE, 'zh-display-cn.cs')
+
+# ── 字段名 -> 中文名（不带单位；Display This 用「中文名（原名）」，快速栏用「中文名 (单位)」）──
+EXPLICIT = {
+    'roll': '横滚', 'pitch': '俯仰', 'yaw': '航向', 'SSA': '侧滑角', 'AOA': '迎角',
+    'groundcourse': '地面航向', 'groundcourse2': '地面航向2', 'lat': '纬度', 'lng': '经度',
+    'lat2': '纬度2', 'lng2': '经度2', 'alt': '高度', 'altasl': '海拔高度', 'altasl2': '海拔高度2',
+    'vx': 'X轴速度', 'vy': 'Y轴速度', 'vz': 'Z轴速度', 'altoffsethome': '家高度偏移',
+    'gpsstatus': 'GPS状态', 'gpsstatus2': 'GPS状态2', 'gpshdop': 'GPS水平精度因子',
+    'gpshdop2': 'GPS水平精度因子2', 'satcount': '卫星数', 'satcount2': '卫星数2',
+    'satcountB': '卫星数B', 'gpsh_acc': 'GPS水平精度', 'gpsh_acc2': 'GPS水平精度2',
+    'gpsv_acc': 'GPS垂直精度', 'gpsv_acc2': 'GPS垂直精度2', 'gpsvel_acc': 'GPS速度精度',
+    'gpsvel_acc2': 'GPS速度精度2', 'gpshdg_acc': 'GPS航向精度', 'gpshdg_acc2': 'GPS航向精度2',
+    'gpsyaw': 'GPS航向', 'gpsyaw2': 'GPS航向2',
+    'airspeed': '空速', 'groundspeed': '地速', 'groundspeed2': '地速2',
+    'targetairspeed': '目标空速', 'asratio': '空速比', 'airspeed1_temp': '空速计1温度',
+    'airspeed2_temp': '空速计2温度', 'lowairspeed': '低空速', 'lowgroundspeed': '低地速',
+    'ax': '加速度X', 'ay': '加速度Y', 'az': '加速度Z', 'gx': '陀螺X', 'gy': '陀螺Y', 'gz': '陀螺Z',
+    'mx': '磁力计X', 'my': '磁力计Y', 'mz': '磁力计Z',
+    'ax2': '加速度2 X', 'ay2': '加速度2 Y', 'az2': '加速度2 Z',
+    'gx2': '陀螺2 X', 'gy2': '陀螺2 Y', 'gz2': '陀螺2 Z',
+    'mx2': '磁力计2 X', 'my2': '磁力计2 Y', 'mz2': '磁力计2 Z',
+    'ax3': '加速度3 X', 'ay3': '加速度3 Y', 'az3': '加速度3 Z',
+    'gx3': '陀螺3 X', 'gy3': '陀螺3 Y', 'gz3': '陀螺3 Z',
+    'mx3': '磁力计3 X', 'my3': '磁力计3 Y', 'mz3': '磁力计3 Z',
+    'imu1_temp': 'IMU1温度', 'imu2_temp': 'IMU2温度', 'imu3_temp': 'IMU3温度',
+    'hygrotemp1': '温湿度1温度', 'hygrotemp2': '温湿度2温度',
+    'hygrohumi1': '温湿度1湿度', 'hygrohumi2': '温湿度2湿度',
+    'failsafe': '失控保护', 'rxrssi': '接收机信号强度', 'crit_AOA': '临界迎角',
+    'verticalspeed': '升降速度', 'glide_ratio': '滑翔比', 'nav_roll': '目标横滚',
+    'nav_pitch': '目标俯仰', 'nav_bearing': '目标方位', 'target_bearing': '目标方位',
+    'wp_dist': '到航点距离', 'alt_error': '高度误差', 'ber_error': '方位误差',
+    'aspd_error': '空速误差', 'xtrack_error': '偏航距误差',
+    'wpno': '航点编号', 'mode': '飞行模式', 'climbrate': '爬升率',
+    'tot': '到目标剩余时间', 'toh': '到家剩余时间', 'distTraveled': '行驶距离',
+    'timeSinceArmInAir': '解锁后飞行时间', 'timeInAir': '飞行时间', 'timeInAirMinSec': '飞行时间',
+    'turnrate': '转弯率', 'radius': '转弯半径', 'wind_dir': '风向', 'wind_vel': '风速',
+    'battery_voltage': '电池电压', 'battery_remaining': '电池剩余', 'current': '电池电流',
+    'battery_usedmah': '电池已用容量', 'battery_temp': '电池温度',
+    'battery_remainmin': '电池剩余时间', 'battery_kmleft': '电池剩余里程',
+    'battery_mahperkm': '电池每公里耗电', 'battery_voltage2': '电池2电压',
+    'DistToHome': '回家距离', 'DistFromMovingBase': '到移动基站距离',
+    'ELToMAV': '到飞行器仰角', 'AZToMAV': '到飞行器方位', 'sonarrange': '声呐测距',
+    'sonarvoltage': '声呐电压', 'rssi': '数传信号强度', 'remrssi': '远端数传信号强度',
+    'noise': '数传噪声', 'remnoise': '远端数传噪声', 'localsnrdb': '数传本地信噪比',
+    'remotesnrdb': '数传远端信噪比', 'DistRSSIRemain': '数传估算剩余距离',
+    'errors_count1': '错误类型1', 'errors_count2': '错误类型2', 'errors_count3': '错误类型3',
+    'errors_count4': '错误计数4', 'hwvoltage': '硬件电压', 'boardvoltage': '主板电压',
+    'servovoltage': '舵机轨电压', 'voltageflag': '电压标志', 'ter_curalt': '地形当前高度',
+    'ter_alt': '地形高度', 'opt_m_x': '光流补偿X', 'opt_m_y': '光流补偿Y',
+    'opt_x': '光流X', 'opt_y': '光流Y', 'opt_qua': '光流质量',
+    'efi_baro': 'EFI 大气压', 'efi_headtemp': 'EFI 缸头温度', 'efi_load': 'EFI 负载',
+    'efi_health': 'EFI 健康状态', 'efi_exhasttemp': 'EFI 排气温度',
+    'efi_intaketemp': 'EFI 进气温度', 'efi_rpm': 'EFI 转速', 'efi_fuelflow': 'EFI 燃油流量',
+    'efi_fuelconsumed': 'EFI 已耗燃油', 'efi_fuelpressure': 'EFI 燃油压力',
+    'mcumaxvolt': 'MCU最大电压', 'mcuminvolt': 'MCU最小电压', 'mcuvoltage': 'MCU电压',
+    'mcutemp': 'MCU温度', 'fenceb_count': '围栏越界次数', 'fenceb_status': '围栏越界状态',
+    'fenceb_type': '围栏越界类型', 'posn': '北向位置', 'pose': '东向位置', 'posd': '下向位置',
+    'armed': '已解锁', 'landed': '已着陆', 'landed_state': '着陆状态',
+    'connected': '已连接', 'prearm': '预解锁', 'prearmstatus': '预解锁状态',
+    'safetyactive': '安全开关生效', 'terrainactive': '地形数据生效', 'vtol_state': 'VTOL状态',
+    'geofence': '地理围栏', 'GeoFenceDist': '地理围栏距离', 'terrain': '地形',
+    'gps': 'GPS', 'ahrs': '姿态解算', 'barometer': '气压计', 'compass': '罗盘',
+    'gyro': '陀螺', 'gyro2': '陀螺2', 'accel2': '加速度2', 'accelerometer': '加速度计',
+    'optical_flow': '光流', 'proximity': ' proximity', 'mag2': '磁力计2',
+    'rc_receiver': 'RC接收机', 'logging': '日志记录', 'battery': '电池',
+    'motor_control': '电机控制', 'rate_control': '速率控制', 'attitude_stabilization': '姿态稳定',
+    'altitude_control': '高度控制', 'xy_position_control': '水平位置控制',
+    'yaw_position': '航向位置', 'prearm': '预解锁', 'satcom': '卫星通信',
+    'KIndex': 'K指数', 'accelsq': '加速度平方', 'accelsq2': '加速度2平方',
+    'accelsq3': '加速度3平方', 'gyrosq': '陀螺平方', 'gyrosq2': '陀螺2平方',
+    'gyrosq3': '陀螺3平方', 'altd100': '高度除100', 'altd1000': '高度除1000',
+    'targetaltd100': '目标高度除100', 'horizondist': '地平线距离', 'vlen': '速度矢量长度',
+    'watts': '功率', 'turng': '转弯过载', 'verticalspeed_fpm': '升降速度英尺每分',
+    'magfield': '磁场强度', 'magfield2': '磁场强度2', 'magfield3': '磁场强度3',
+    'linkqualitygcs': '地面站链路质量', 'packetdropremote': '远端丢包数',
+    'rxerrors': '接收错误数', 'i2cerrors': 'I2C错误数', 'freemem': '空闲内存',
+    'load': '负载', 'txbuffer': '发送缓冲', 'speedup': '加速倍率',
+    'brklevel': '刹车量', 'revthrottle': '反推油门', 'fixedp': '定点',
+    'campointa': '相机点A', 'campointb': '相机点B', 'campointc': '相机点C',
+    'capabilities': '能力标志', 'gimballat': '云台纬度', 'gimballng': '云台经度',
+    'timesincelastshot': '上次拍照至今', 'targetalt': '目标高度',
+    'ter_load': '地形加载', 'ter_pend': '地形待处理', 'ter_space': '地形空间',
+    'ekfstatus': 'EKF状态', 'ekfflags': 'EKF标志', 'ekfposhor': 'EKF水平位置',
+    'ekfposvert': 'EKF垂直位置', 'ekfvelv': 'EKF垂直速度', 'ekfcompv': 'EKF罗盘方差',
+    'ekfteralt': 'EKF地形高度', 'press_abs': '绝对气压', 'press_abs2': '绝对气压2',
+    'press_temp': '气压计温度', 'press_temp2': '气压计温度2',
+    'differential_pressure': '差压', 'QNH': 'QNH', 'HomeAlt': '家高度',
+    'GROUND_TRUTH': '真值', 'LASER_POSITION': '激光定位', 'VISION_POSITION': '视觉定位',
+    'Value': '数值', 'geofence': '地理围栏', 'rpm1': '转速1', 'rpm2': '转速2',
+    'vibex': '振动X', 'vibey': '振动Y', 'vibez': '振动Z',
+    'vibeclip0': '振动削波0', 'vibeclip1': '振动削波1', 'vibeclip2': '振动削波2',
+    'rateattitude': '姿态速率', 'rateposition': '位置速率', 'raterc': 'RC速率',
+    'ratesensors': '传感器速率', 'ratestatus': '状态速率',
+    'pidP': 'PID 比例', 'pidI': 'PID 积分', 'pidi': 'PID 积分', 'pidD': 'PID 微分',
+    'pidff': 'PID 前馈', 'pidachieved': 'PID 实际值', 'piddesired': 'PID 期望值',
+    'pidaxis': 'PID 轴', 'pidPDmod': 'PID PD修正', 'pidSRate': 'PID 目标角速率',
+    'pidSRateAccZ': 'PID Z轴加速度目标', 'pidSRateLanding': 'PID 着陆目标速率',
+    'pidSRatePitch': 'PID 俯仰目标速率', 'pidSRateRoll': 'PID 横滚目标速率',
+    'pidSRateSteer': 'PID 转向目标速率', 'pidSRateYaw': 'PID 航向目标速率',
+    'gen_current': '发电机电流', 'gen_maint_time': '发电机维护时间',
+    'gen_runtime': '发电机运行时间', 'gen_speed': '发电机转速',
+    'gen_status': '发电机状态', 'gen_voltage': '发电机电压',
+    'xpdr_es1090_tx_enabled': '应答机1090ES发射启用',
+    'xpdr_mode_S_enabled': '应答机S模式应答启用',
+    'xpdr_mode_C_enabled': '应答机C模式应答启用',
+    'xpdr_mode_A_enabled': '应答机A模式应答启用',
+    'xpdr_ident_active': '应答机识别激活', 'xpdr_x_bit_status': '应答机X位状态',
+    'xpdr_interrogated_since_last': '应答机上次以来被询问',
+    'xpdr_airborne_status': '应答机空中状态',
+    'xpdr_mode_A_squawk_code': '应答机A模式应答码', 'xpdr_nic': '应答机NIC',
+    'xpdr_nacp': '应答机NACp', 'xpdr_board_temperature': '应答机板温度',
+    'xpdr_maint_req': '应答机需要维护', 'xpdr_adsb_tx_sys_fail': '应答机ADSB发射故障',
+    'xpdr_gps_unavail': '应答机GPS不可用', 'xpdr_gps_no_fix': '应答机GPS无定位',
+    'xpdr_status_unavail': '应答机无状态消息', 'xpdr_status_pending': '应答机状态待更新',
+    'xpdr_flight_id': '应答机航班号',
+    'xpdr_status_unavail': '应答机状态不可用',
+}
+# 修正误写
+EXPLICIT['proximity'] = '接近传感器'
+
+
+def num(n):
+    return n if n else ''
+
+
+# ── 规则化（顺序敏感）──
+def rule_zh(name):
+    m = re.match(r'^battery_voltage(\d*)$', name)
+    if m: return '电池' + num(m.group(1)) + '电压'
+    m = re.match(r'^battery_remaining(\d*)$', name)
+    if m: return '电池' + num(m.group(1)) + '剩余'
+    m = re.match(r'^battery_remainmin(\d*)$', name)
+    if m: return '电池' + num(m.group(1)) + '剩余时间'
+    m = re.match(r'^battery_usedmah(\d*)$', name)
+    if m: return '电池' + num(m.group(1)) + '已用容量'
+    m = re.match(r'^battery_temp(\d*)$', name)
+    if m: return '电池' + num(m.group(1)) + '温度'
+    m = re.match(r'^battery_cell(\d+)$', name)
+    if m: return '电池电芯' + m.group(1)
+    m = re.match(r'^current(\d*)$', name)
+    if m: return '电池' + num(m.group(1)) + '电流'
+    m = re.match(r'^esc(\d+)_(rpm|volt|curr|temp)$', name)
+    if m:
+        return '电调' + m.group(1) + {'rpm': '转速', 'volt': '电压', 'curr': '电流', 'temp': '温度'}[m.group(2)]
+    m = re.match(r'^ch(\d+)(in|out|percent)$', name)
+    if m:
+        return '通道' + m.group(1) + {'in': '输入', 'out': '输出', 'percent': '百分比'}[m.group(2)]
+    m = re.match(r'^customfield(\d+)$', name)
+    if m: return '自定义字段' + m.group(1)
+    m = re.match(r'^rangefinder(\d+)$', name)
+    if m: return '测距仪' + m.group(1)
+    m = re.match(r'^ahrs2_(alt|lat|lng|pitch|roll|yaw)$', name)
+    if m:
+        return '姿态2 ' + {'alt': '高度', 'lat': '纬度', 'lng': '经度',
+                          'pitch': '俯仰', 'roll': '横滚', 'yaw': '航向'}[m.group(1)]
+    return None
+
+
+# 通用词表兜底
+WORDS = [
+    ('battery', '电池'), ('voltage', '电压'), ('remaining', '剩余'), ('current', '电流'),
+    ('temp', '温度'), ('rpm', '转速'), ('esc', '电调'), ('gps', 'GPS'), ('wp', '航点'),
+    ('alt', '高度'), ('airspeed', '空速'), ('groundspeed', '地速'), ('speed', '速度'),
+    ('vel', '速度'), ('acc', '精度'), ('accel', '加速度'), ('gyro', '陀螺'), ('mag', '磁力计'),
+    ('imu', 'IMU'), ('ekf', 'EKF'), ('ter', '地形'), ('gen', '发电机'), ('mcu', 'MCU'),
+    ('pid', 'PID'), ('vibe', '振动'), ('clip', '削波'), ('rate', '速率'), ('status', '状态'),
+    ('flags', '标志'), ('count', '计数'), ('errors', '错误'), ('error', '误差'),
+    ('dist', '距离'), ('home', '家'), ('target', '目标'), ('nav', '导航'), ('bearing', '方位'),
+    ('wind', '风'), ('turn', '转弯'), ('radius', '半径'), ('time', '时间'), ('inair', '空中'),
+    ('sonar', '声呐'), ('rssi', '信号强度'), ('noise', '噪声'), ('snr', '信噪比'),
+    ('remote', '远端'), ('local', '本地'), ('rem', '远端'), ('rx', '接收'), ('tx', '发送'),
+    ('link', '链路'), ('packet', '包'), ('buffer', '缓冲'), ('load', '负载'), ('mem', '内存'),
+    ('servo', '舵机'), ('board', '主板'), ('hw', '硬件'), ('volt', '电压'), ('press', '气压'),
+    ('flow', '光流'), ('opt', '光流'), ('xy', '水平'), ('pos', '位置'), ('fence', '围栏'),
+    ('health', '健康'), ('mode', '模式'), ('state', '状态'), ('active', '生效'),
+    ('enabled', '启用'), ('fail', '故障'), ('used', '已用'), ('mah', '毫安时'),
+    ('min', '最小'), ('max', '最大'), ('sq', '平方'), ('fpm', '英尺每分'), ('dd', '度'),
+    ('deg', '度'), ('sec', '秒'), ('pct', '百分比'), ('percent', '百分比'),
+    ('in', '输入'), ('out', '输出'), ('x', 'X'), ('y', 'Y'), ('z', 'Z'),
+    ('2', '2'), ('3', '3'), ('1', '1'), ('4', '4'), ('5', '5'), ('6', '6'),
+    ('7', '7'), ('8', '8'), ('9', '9'), ('0', '0'),
+]
+
+
+def words_zh(name):
+    s = name.lower()
+    out = []
+    i = 0
+    while i < len(s):
+        hit = None
+        for en, zh in WORDS:
+            if s.startswith(en, i):
+                hit = (en, zh)
+                break
+        if hit:
+            out.append(hit[1])
+            i += len(hit[0])
+        else:
+            if s[i] not in '_-':
+                out.append(s[i])
+            i += 1
+    return ''.join(out)
+
+
+def zh_of(name):
+    if name in EXPLICIT:
+        return EXPLICIT[name]
+    r = rule_zh(name)
+    if r:
+        return r
+    return words_zh(name)
+
+
+def collect_fields():
+    s = open(SRC, encoding='utf-8-sig').read()
+    pat = re.compile(r'public\s+(?:new\s+)?'
+                     r'(?:float|double|int|short|byte|long|uint|ushort|bool|decimal|sbyte)\??\s+'
+                     r'(\w+)\s*(?:\{|=>)', re.S)
+    return sorted(set(pat.findall(s)))
+
+
+def emit():
+    fields = collect_fields()
+    pairs = []
+    for f in fields:
+        zh = zh_of(f)
+        if not zh or zh == f:
+            zh = words_zh(f) or f
+        pairs.append((f, zh))
+    # 大小写/版本差异兜底别名
+    have = set(f for f, _ in pairs)
+    for f, zh in [('pidi', 'PID 积分'), ('ch1percent', '通道1百分比'),
+                  ('ch3percent', '通道3百分比')]:
+        if f not in have:
+            pairs.append((f, zh))
+    lines = []
+    for f, zh in pairs:
+        lines.append('            {"%s", "%s"},' % (f, zh.replace('"', '\\"')))
+    dict_body = '\n'.join(lines)
+    cs = CS_HEAD.replace('@@DICT@@', dict_body) + CS_TAIL
+    with open(OUT, 'w', encoding='utf-8', newline='') as fp:
+        fp.write(cs.replace('\r\n', '\n'))
+    print('字段数', len(pairs), '输出', OUT, os.path.getsize(OUT), '字节')
+    print('抽样:')
+    for f in ['alt', 'gpsyaw', 'ch3percent', 'esc5_volt', 'efi_rpm', 'timeInAirMinSec',
+              'wpno', 'pidi', 'satcount2', 'customfield7', 'xpdr_nic', 'battery_voltage9']:
+        print(' ', f, '->', dict(pairs).get(f, '(不在集合)'))
+    still = [f for f, z in pairs if re.match(r'^[a-zA-Z0-9_]+$', z)]
+    print('仍是纯英文的中文名', len(still), still[:30])
+
+
+CS_HEAD = r'''using System;
+using System.Collections.Generic;
+using System.Windows.Forms;
+using MissionPlanner;
+using MissionPlanner.Controls;
+
+namespace ZhDisplayCn
+{
+    // 快速栏 / Display This 中文化（运行时按字段名精确替换，幂等，不改任何数据源与绑定）
+    // 1) 快速栏 QuickView.desc：英文描述 -> 中文名 + 原单位后缀（已有中文的项不碰，保护测距仪插件）
+    // 2) Display This 选择窗（Name="select"）：CheckBox.Text -> 「中文名（原字段名）」
+    // 字典由 gen_display_dict.py 从官方 CurrentState.cs 解析生成，覆盖约 500 个数值字段。
+    public class ZhDisplayCnPlugin : MissionPlanner.Plugin.Plugin
+    {
+        public override string Name { get { return "ZhDisplayCn"; } }
+        public override string Version { get { return "1.0"; } }
+        public override string Author { get { return "local"; } }
+
+        static readonly Dictionary<string, string> FieldZh = new Dictionary<string, string>
+        {
+@@DICT@@
+        };
+
+        public override bool Init() { return true; }
+
+        public override bool Loaded()
+        {
+            loopratehz = 4; // 4Hz：选择窗是模态对话框，打开后要尽快补译
+            return true;
+        }
+
+        static bool HasChinese(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return false;
+            for (int i = 0; i < s.Length; i++)
+                if (s[i] > 0x2E80) return true;
+            return false;
+        }
+
+        // 从 "Altitude (m)" / "Time in Air (min.sec)" 抠出 " (m)" / " (min.sec)" 单位后缀
+        static string UnitOf(string desc)
+        {
+            if (string.IsNullOrEmpty(desc)) return "";
+            int p = desc.LastIndexOf('(');
+            if (p < 0) return "";
+            int q = desc.IndexOf(')', p);
+            if (q < 0) return "";
+            string u = desc.Substring(p + 1, q - p - 1);
+            if (u.Length == 0 || u.Length > 12) return "";
+            return " (" + u + ")";
+        }
+
+        // 取 QuickView 绑定的字段名：优先 number 绑定，兜底 Tag
+        static string FieldOf(QuickView qv)
+        {
+            try
+            {
+                foreach (Binding b in qv.DataBindings)
+                {
+                    if (b.PropertyName != "number") continue;
+                    string f = b.BindingMemberInfo.BindingField;
+                    if (!string.IsNullOrEmpty(f)) return f;
+                }
+            }
+            catch { }
+            try { if (qv.Tag != null) return qv.Tag.ToString(); } catch { }
+            return "";
+        }
+
+        static void TranslateQuickViews(Control c)
+        {
+            if (c == null) return;
+            foreach (Control ch in c.Controls)
+            {
+                QuickView qv = ch as QuickView;
+                if (qv != null)
+                {
+                    try
+                    {
+                        string d = qv.desc;
+                        if (!string.IsNullOrEmpty(d) && !HasChinese(d))
+                        {
+                            string f = FieldOf(qv);
+                            string zh;
+                            if (!string.IsNullOrEmpty(f) && FieldZh.TryGetValue(f, out zh))
+                                qv.desc = zh + UnitOf(d);
+                        }
+                    }
+                    catch { }
+                }
+                TranslateQuickViews(ch);
+            }
+        }
+
+        // Display This 选择窗：Name="select"，内含若干 CheckBox，Name = 原字段名，Text = 描述/字段名
+        static void TranslateSelectForm(Form f)
+        {
+            if (f == null || f.IsDisposed) return;
+            try
+            {
+                foreach (Control c in f.Controls)
+                {
+                    CheckBox cb = c as CheckBox;
+                    if (cb == null) continue;
+                    string t = cb.Text;
+                    if (string.IsNullOrEmpty(t)) continue;
+                    // 幂等：已含「中文名（原名）」格式则跳过
+                    if (t.EndsWith("）") && t.IndexOf('（') >= 0) continue;
+                    if (HasChinese(t)) continue;   // 自定义字段名等已有中文的不动
+                    string zh;
+                    if (!FieldZh.TryGetValue(cb.Name, out zh)) continue;
+                    cb.Text = zh + "（" + cb.Name + "）";
+                }
+            }
+            catch { }
+        }
+
+        void DoTranslate()
+        {
+            try
+            {
+                Control mf = Host.MainForm;
+                if (mf != null && !mf.IsDisposed) TranslateQuickViews(mf);
+            }
+            catch { }
+            try
+            {
+                FormCollection forms = Application.OpenForms;
+                for (int i = 0; i < forms.Count; i++)
+                {
+                    Form f = forms[i];
+                    if (f != null && f.Name == "select") TranslateSelectForm(f);
+                }
+            }
+            catch { }
+        }
+
+        public override bool Loop()
+        {
+            try
+            {
+                Control mf = Host.MainForm;
+                if (mf == null || mf.IsDisposed) return true;
+                if (mf.InvokeRequired) mf.BeginInvoke((Action)DoTranslate);
+                else DoTranslate();
+            }
+            catch { }
+            return true;
+        }
+
+        public override bool Exit() { return true; }
+    }
+}
+'''
+CS_TAIL = ''
+
+if __name__ == '__main__':
+    emit()

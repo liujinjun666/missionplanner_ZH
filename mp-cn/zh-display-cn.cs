@@ -1,0 +1,668 @@
+using System;
+using System.Collections.Generic;
+using System.Windows.Forms;
+using MissionPlanner;
+using MissionPlanner.Controls;
+
+namespace ZhDisplayCn
+{
+    // 快速栏 / Display This 中文化（运行时按字段名精确替换，幂等，不改任何数据源与绑定）
+    // 1) 快速栏 QuickView.desc：英文描述 -> 中文名 + 原单位后缀（已有中文的项不碰，保护测距仪插件）
+    // 2) Display This 选择窗（Name="select"）：CheckBox.Text -> 「中文名（原字段名）」
+    // 字典由 gen_display_dict.py 从官方 CurrentState.cs 解析生成，覆盖约 500 个数值字段。
+    public class ZhDisplayCnPlugin : MissionPlanner.Plugin.Plugin
+    {
+        public override string Name { get { return "ZhDisplayCn"; } }
+        public override string Version { get { return "1.0"; } }
+        public override string Author { get { return "local"; } }
+
+        static readonly Dictionary<string, string> FieldZh = new Dictionary<string, string>
+        {
+            {"AOA", "迎角"},
+            {"AZToMAV", "到飞行器方位"},
+            {"DistFromMovingBase", "到移动基站距离"},
+            {"DistRSSIRemain", "数传估算剩余距离"},
+            {"DistToHome", "回家距离"},
+            {"ELToMAV", "到飞行器仰角"},
+            {"GROUND_TRUTH", "真值"},
+            {"GeoFenceDist", "地理围栏距离"},
+            {"HomeAlt", "家高度"},
+            {"KIndex", "K指数"},
+            {"LASER_POSITION", "激光定位"},
+            {"QNH", "qnh"},
+            {"SSA", "侧滑角"},
+            {"VISION_POSITION", "视觉定位"},
+            {"Value", "数值"},
+            {"accel2", "加速度2"},
+            {"accelerometer", "加速度计"},
+            {"accelsq", "加速度平方"},
+            {"accelsq2", "加速度2平方"},
+            {"accelsq3", "加速度3平方"},
+            {"ahrs", "姿态解算"},
+            {"ahrs2_alt", "姿态2 高度"},
+            {"ahrs2_lat", "姿态2 纬度"},
+            {"ahrs2_lng", "姿态2 经度"},
+            {"ahrs2_pitch", "姿态2 俯仰"},
+            {"ahrs2_roll", "姿态2 横滚"},
+            {"ahrs2_yaw", "姿态2 航向"},
+            {"airspeed", "空速"},
+            {"airspeed1_temp", "空速计1温度"},
+            {"airspeed2_temp", "空速计2温度"},
+            {"alt", "高度"},
+            {"alt_error", "高度误差"},
+            {"altasl", "海拔高度"},
+            {"altasl2", "海拔高度2"},
+            {"altd100", "高度除100"},
+            {"altd1000", "高度除1000"},
+            {"altitude_control", "高度控制"},
+            {"altoffsethome", "家高度偏移"},
+            {"armed", "已解锁"},
+            {"aspd_error", "空速误差"},
+            {"asratio", "空速比"},
+            {"attitude_stabilization", "姿态稳定"},
+            {"ax", "加速度X"},
+            {"ax2", "加速度2 X"},
+            {"ax3", "加速度3 X"},
+            {"ay", "加速度Y"},
+            {"ay2", "加速度2 Y"},
+            {"ay3", "加速度3 Y"},
+            {"az", "加速度Z"},
+            {"az2", "加速度2 Z"},
+            {"az3", "加速度3 Z"},
+            {"barometer", "气压计"},
+            {"battery", "电池"},
+            {"battery_cell1", "电池电芯1"},
+            {"battery_cell10", "电池电芯10"},
+            {"battery_cell11", "电池电芯11"},
+            {"battery_cell12", "电池电芯12"},
+            {"battery_cell13", "电池电芯13"},
+            {"battery_cell14", "电池电芯14"},
+            {"battery_cell2", "电池电芯2"},
+            {"battery_cell3", "电池电芯3"},
+            {"battery_cell4", "电池电芯4"},
+            {"battery_cell5", "电池电芯5"},
+            {"battery_cell6", "电池电芯6"},
+            {"battery_cell7", "电池电芯7"},
+            {"battery_cell8", "电池电芯8"},
+            {"battery_cell9", "电池电芯9"},
+            {"battery_kmleft", "电池剩余里程"},
+            {"battery_mahperkm", "电池每公里耗电"},
+            {"battery_remaining", "电池剩余"},
+            {"battery_remaining2", "电池2剩余"},
+            {"battery_remaining3", "电池3剩余"},
+            {"battery_remaining4", "电池4剩余"},
+            {"battery_remaining5", "电池5剩余"},
+            {"battery_remaining6", "电池6剩余"},
+            {"battery_remaining7", "电池7剩余"},
+            {"battery_remaining8", "电池8剩余"},
+            {"battery_remaining9", "电池9剩余"},
+            {"battery_remainmin", "电池剩余时间"},
+            {"battery_remainmin2", "电池2剩余时间"},
+            {"battery_remainmin3", "电池3剩余时间"},
+            {"battery_remainmin4", "电池4剩余时间"},
+            {"battery_remainmin5", "电池5剩余时间"},
+            {"battery_remainmin6", "电池6剩余时间"},
+            {"battery_remainmin7", "电池7剩余时间"},
+            {"battery_remainmin8", "电池8剩余时间"},
+            {"battery_remainmin9", "电池9剩余时间"},
+            {"battery_temp", "电池温度"},
+            {"battery_temp2", "电池2温度"},
+            {"battery_temp3", "电池3温度"},
+            {"battery_temp4", "电池4温度"},
+            {"battery_temp5", "电池5温度"},
+            {"battery_temp6", "电池6温度"},
+            {"battery_temp7", "电池7温度"},
+            {"battery_temp8", "电池8温度"},
+            {"battery_temp9", "电池9温度"},
+            {"battery_usedmah", "电池已用容量"},
+            {"battery_usedmah2", "电池2已用容量"},
+            {"battery_usedmah3", "电池3已用容量"},
+            {"battery_usedmah4", "电池4已用容量"},
+            {"battery_usedmah5", "电池5已用容量"},
+            {"battery_usedmah6", "电池6已用容量"},
+            {"battery_usedmah7", "电池7已用容量"},
+            {"battery_usedmah8", "电池8已用容量"},
+            {"battery_usedmah9", "电池9已用容量"},
+            {"battery_voltage", "电池电压"},
+            {"battery_voltage2", "电池2电压"},
+            {"battery_voltage3", "电池3电压"},
+            {"battery_voltage4", "电池4电压"},
+            {"battery_voltage5", "电池5电压"},
+            {"battery_voltage6", "电池6电压"},
+            {"battery_voltage7", "电池7电压"},
+            {"battery_voltage8", "电池8电压"},
+            {"battery_voltage9", "电池9电压"},
+            {"ber_error", "方位误差"},
+            {"boardvoltage", "主板电压"},
+            {"brklevel", "刹车量"},
+            {"campointa", "相机点A"},
+            {"campointb", "相机点B"},
+            {"campointc", "相机点C"},
+            {"capabilities", "能力标志"},
+            {"ch10in", "通道10输入"},
+            {"ch10out", "通道10输出"},
+            {"ch11in", "通道11输入"},
+            {"ch11out", "通道11输出"},
+            {"ch12in", "通道12输入"},
+            {"ch12out", "通道12输出"},
+            {"ch13in", "通道13输入"},
+            {"ch13out", "通道13输出"},
+            {"ch14in", "通道14输入"},
+            {"ch14out", "通道14输出"},
+            {"ch15in", "通道15输入"},
+            {"ch15out", "通道15输出"},
+            {"ch16in", "通道16输入"},
+            {"ch16out", "通道16输出"},
+            {"ch17out", "通道17输出"},
+            {"ch18out", "通道18输出"},
+            {"ch19out", "通道19输出"},
+            {"ch1in", "通道1输入"},
+            {"ch1out", "通道1输出"},
+            {"ch1percent", "通道1百分比"},
+            {"ch20out", "通道20输出"},
+            {"ch21out", "通道21输出"},
+            {"ch22out", "通道22输出"},
+            {"ch23out", "通道23输出"},
+            {"ch24out", "通道24输出"},
+            {"ch25out", "通道25输出"},
+            {"ch26out", "通道26输出"},
+            {"ch27out", "通道27输出"},
+            {"ch28out", "通道28输出"},
+            {"ch29out", "通道29输出"},
+            {"ch2in", "通道2输入"},
+            {"ch2out", "通道2输出"},
+            {"ch30out", "通道30输出"},
+            {"ch31out", "通道31输出"},
+            {"ch32out", "通道32输出"},
+            {"ch3in", "通道3输入"},
+            {"ch3out", "通道3输出"},
+            {"ch3percent", "通道3百分比"},
+            {"ch4in", "通道4输入"},
+            {"ch4out", "通道4输出"},
+            {"ch5in", "通道5输入"},
+            {"ch5out", "通道5输出"},
+            {"ch6in", "通道6输入"},
+            {"ch6out", "通道6输出"},
+            {"ch7in", "通道7输入"},
+            {"ch7out", "通道7输出"},
+            {"ch8in", "通道8输入"},
+            {"ch8out", "通道8输出"},
+            {"ch9in", "通道9输入"},
+            {"ch9out", "通道9输出"},
+            {"climbrate", "爬升率"},
+            {"compass", "罗盘"},
+            {"connected", "已连接"},
+            {"crit_AOA", "临界迎角"},
+            {"current", "电池电流"},
+            {"current2", "电池2电流"},
+            {"current3", "电池3电流"},
+            {"current4", "电池4电流"},
+            {"current5", "电池5电流"},
+            {"current6", "电池6电流"},
+            {"current7", "电池7电流"},
+            {"current8", "电池8电流"},
+            {"current9", "电池9电流"},
+            {"customfield0", "自定义字段0"},
+            {"customfield1", "自定义字段1"},
+            {"customfield10", "自定义字段10"},
+            {"customfield11", "自定义字段11"},
+            {"customfield12", "自定义字段12"},
+            {"customfield13", "自定义字段13"},
+            {"customfield14", "自定义字段14"},
+            {"customfield15", "自定义字段15"},
+            {"customfield16", "自定义字段16"},
+            {"customfield17", "自定义字段17"},
+            {"customfield18", "自定义字段18"},
+            {"customfield19", "自定义字段19"},
+            {"customfield2", "自定义字段2"},
+            {"customfield3", "自定义字段3"},
+            {"customfield4", "自定义字段4"},
+            {"customfield5", "自定义字段5"},
+            {"customfield6", "自定义字段6"},
+            {"customfield7", "自定义字段7"},
+            {"customfield8", "自定义字段8"},
+            {"customfield9", "自定义字段9"},
+            {"differential_pressure", "差压"},
+            {"distTraveled", "行驶距离"},
+            {"efi_baro", "EFI 大气压"},
+            {"efi_exhasttemp", "EFI 排气温度"},
+            {"efi_fuelconsumed", "EFI 已耗燃油"},
+            {"efi_fuelflow", "EFI 燃油流量"},
+            {"efi_fuelpressure", "EFI 燃油压力"},
+            {"efi_headtemp", "EFI 缸头温度"},
+            {"efi_health", "EFI 健康状态"},
+            {"efi_intaketemp", "EFI 进气温度"},
+            {"efi_load", "EFI 负载"},
+            {"efi_rpm", "EFI 转速"},
+            {"ekfcompv", "EKF罗盘方差"},
+            {"ekfflags", "EKF标志"},
+            {"ekfposhor", "EKF水平位置"},
+            {"ekfposvert", "EKF垂直位置"},
+            {"ekfstatus", "EKF状态"},
+            {"ekfteralt", "EKF地形高度"},
+            {"ekfvelv", "EKF垂直速度"},
+            {"errors_count1", "错误类型1"},
+            {"errors_count2", "错误类型2"},
+            {"errors_count3", "错误类型3"},
+            {"errors_count4", "错误计数4"},
+            {"esc10_curr", "电调10电流"},
+            {"esc10_rpm", "电调10转速"},
+            {"esc10_temp", "电调10温度"},
+            {"esc10_volt", "电调10电压"},
+            {"esc11_curr", "电调11电流"},
+            {"esc11_rpm", "电调11转速"},
+            {"esc11_temp", "电调11温度"},
+            {"esc11_volt", "电调11电压"},
+            {"esc12_curr", "电调12电流"},
+            {"esc12_rpm", "电调12转速"},
+            {"esc12_temp", "电调12温度"},
+            {"esc12_volt", "电调12电压"},
+            {"esc13_curr", "电调13电流"},
+            {"esc13_rpm", "电调13转速"},
+            {"esc13_temp", "电调13温度"},
+            {"esc13_volt", "电调13电压"},
+            {"esc14_curr", "电调14电流"},
+            {"esc14_rpm", "电调14转速"},
+            {"esc14_temp", "电调14温度"},
+            {"esc14_volt", "电调14电压"},
+            {"esc15_curr", "电调15电流"},
+            {"esc15_rpm", "电调15转速"},
+            {"esc15_temp", "电调15温度"},
+            {"esc15_volt", "电调15电压"},
+            {"esc16_curr", "电调16电流"},
+            {"esc16_rpm", "电调16转速"},
+            {"esc16_temp", "电调16温度"},
+            {"esc16_volt", "电调16电压"},
+            {"esc1_curr", "电调1电流"},
+            {"esc1_rpm", "电调1转速"},
+            {"esc1_temp", "电调1温度"},
+            {"esc1_volt", "电调1电压"},
+            {"esc2_curr", "电调2电流"},
+            {"esc2_rpm", "电调2转速"},
+            {"esc2_temp", "电调2温度"},
+            {"esc2_volt", "电调2电压"},
+            {"esc3_curr", "电调3电流"},
+            {"esc3_rpm", "电调3转速"},
+            {"esc3_temp", "电调3温度"},
+            {"esc3_volt", "电调3电压"},
+            {"esc4_curr", "电调4电流"},
+            {"esc4_rpm", "电调4转速"},
+            {"esc4_temp", "电调4温度"},
+            {"esc4_volt", "电调4电压"},
+            {"esc5_curr", "电调5电流"},
+            {"esc5_rpm", "电调5转速"},
+            {"esc5_temp", "电调5温度"},
+            {"esc5_volt", "电调5电压"},
+            {"esc6_curr", "电调6电流"},
+            {"esc6_rpm", "电调6转速"},
+            {"esc6_temp", "电调6温度"},
+            {"esc6_volt", "电调6电压"},
+            {"esc7_curr", "电调7电流"},
+            {"esc7_rpm", "电调7转速"},
+            {"esc7_temp", "电调7温度"},
+            {"esc7_volt", "电调7电压"},
+            {"esc8_curr", "电调8电流"},
+            {"esc8_rpm", "电调8转速"},
+            {"esc8_temp", "电调8温度"},
+            {"esc8_volt", "电调8电压"},
+            {"esc9_curr", "电调9电流"},
+            {"esc9_rpm", "电调9转速"},
+            {"esc9_temp", "电调9温度"},
+            {"esc9_volt", "电调9电压"},
+            {"failsafe", "失控保护"},
+            {"fenceb_count", "围栏越界次数"},
+            {"fenceb_status", "围栏越界状态"},
+            {"fenceb_type", "围栏越界类型"},
+            {"fixedp", "定点"},
+            {"freemem", "空闲内存"},
+            {"gen_current", "发电机电流"},
+            {"gen_maint_time", "发电机维护时间"},
+            {"gen_runtime", "发电机运行时间"},
+            {"gen_speed", "发电机转速"},
+            {"gen_status", "发电机状态"},
+            {"gen_voltage", "发电机电压"},
+            {"geofence", "地理围栏"},
+            {"gimballat", "云台纬度"},
+            {"gimballng", "云台经度"},
+            {"glide_ratio", "滑翔比"},
+            {"gps", "GPS"},
+            {"gpsh_acc", "GPS水平精度"},
+            {"gpsh_acc2", "GPS水平精度2"},
+            {"gpshdg_acc", "GPS航向精度"},
+            {"gpshdg_acc2", "GPS航向精度2"},
+            {"gpshdop", "GPS水平精度因子"},
+            {"gpshdop2", "GPS水平精度因子2"},
+            {"gpsstatus", "GPS状态"},
+            {"gpsstatus2", "GPS状态2"},
+            {"gpsv_acc", "GPS垂直精度"},
+            {"gpsv_acc2", "GPS垂直精度2"},
+            {"gpsvel_acc", "GPS速度精度"},
+            {"gpsvel_acc2", "GPS速度精度2"},
+            {"gpsyaw", "GPS航向"},
+            {"gpsyaw2", "GPS航向2"},
+            {"groundcourse", "地面航向"},
+            {"groundcourse2", "地面航向2"},
+            {"groundspeed", "地速"},
+            {"groundspeed2", "地速2"},
+            {"gx", "陀螺X"},
+            {"gx2", "陀螺2 X"},
+            {"gx3", "陀螺3 X"},
+            {"gy", "陀螺Y"},
+            {"gy2", "陀螺2 Y"},
+            {"gy3", "陀螺3 Y"},
+            {"gyro", "陀螺"},
+            {"gyro2", "陀螺2"},
+            {"gyrosq", "陀螺平方"},
+            {"gyrosq2", "陀螺2平方"},
+            {"gyrosq3", "陀螺3平方"},
+            {"gz", "陀螺Z"},
+            {"gz2", "陀螺2 Z"},
+            {"gz3", "陀螺3 Z"},
+            {"horizondist", "地平线距离"},
+            {"hwvoltage", "硬件电压"},
+            {"hygrohumi1", "温湿度1湿度"},
+            {"hygrohumi2", "温湿度2湿度"},
+            {"hygrotemp1", "温湿度1温度"},
+            {"hygrotemp2", "温湿度2温度"},
+            {"i2cerrors", "I2C错误数"},
+            {"imu1_temp", "IMU1温度"},
+            {"imu2_temp", "IMU2温度"},
+            {"imu3_temp", "IMU3温度"},
+            {"landed", "已着陆"},
+            {"landed_state", "着陆状态"},
+            {"lat", "纬度"},
+            {"lat2", "纬度2"},
+            {"linkqualitygcs", "地面站链路质量"},
+            {"lng", "经度"},
+            {"lng2", "经度2"},
+            {"load", "负载"},
+            {"localsnrdb", "数传本地信噪比"},
+            {"logging", "日志记录"},
+            {"lowairspeed", "低空速"},
+            {"lowgroundspeed", "低地速"},
+            {"mag2", "磁力计2"},
+            {"magfield", "磁场强度"},
+            {"magfield2", "磁场强度2"},
+            {"magfield3", "磁场强度3"},
+            {"mcumaxvolt", "MCU最大电压"},
+            {"mcuminvolt", "MCU最小电压"},
+            {"mcutemp", "MCU温度"},
+            {"mcuvoltage", "MCU电压"},
+            {"motor_control", "电机控制"},
+            {"mx", "磁力计X"},
+            {"mx2", "磁力计2 X"},
+            {"mx3", "磁力计3 X"},
+            {"my", "磁力计Y"},
+            {"my2", "磁力计2 Y"},
+            {"my3", "磁力计3 Y"},
+            {"mz", "磁力计Z"},
+            {"mz2", "磁力计2 Z"},
+            {"mz3", "磁力计3 Z"},
+            {"nav_bearing", "目标方位"},
+            {"nav_pitch", "目标俯仰"},
+            {"nav_roll", "目标横滚"},
+            {"noise", "数传噪声"},
+            {"opt_m_x", "光流补偿X"},
+            {"opt_m_y", "光流补偿Y"},
+            {"opt_qua", "光流质量"},
+            {"opt_x", "光流X"},
+            {"opt_y", "光流Y"},
+            {"optical_flow", "光流"},
+            {"packetdropremote", "远端丢包数"},
+            {"pidD", "PID 微分"},
+            {"pidI", "PID 积分"},
+            {"pidP", "PID 比例"},
+            {"pidPDmod", "PID PD修正"},
+            {"pidSRate", "PID 目标角速率"},
+            {"pidSRateAccZ", "PID Z轴加速度目标"},
+            {"pidSRateLanding", "PID 着陆目标速率"},
+            {"pidSRatePitch", "PID 俯仰目标速率"},
+            {"pidSRateRoll", "PID 横滚目标速率"},
+            {"pidSRateSteer", "PID 转向目标速率"},
+            {"pidSRateYaw", "PID 航向目标速率"},
+            {"pidachieved", "PID 实际值"},
+            {"pidaxis", "PID 轴"},
+            {"piddesired", "PID 期望值"},
+            {"pidff", "PID 前馈"},
+            {"pitch", "俯仰"},
+            {"posd", "下向位置"},
+            {"pose", "东向位置"},
+            {"posn", "北向位置"},
+            {"prearm", "预解锁"},
+            {"prearmstatus", "预解锁状态"},
+            {"press_abs", "绝对气压"},
+            {"press_abs2", "绝对气压2"},
+            {"press_temp", "气压计温度"},
+            {"press_temp2", "气压计温度2"},
+            {"proximity", "接近传感器"},
+            {"radius", "转弯半径"},
+            {"rangefinder1", "测距仪1"},
+            {"rangefinder10", "测距仪10"},
+            {"rangefinder2", "测距仪2"},
+            {"rangefinder3", "测距仪3"},
+            {"rangefinder4", "测距仪4"},
+            {"rangefinder5", "测距仪5"},
+            {"rangefinder6", "测距仪6"},
+            {"rangefinder7", "测距仪7"},
+            {"rangefinder8", "测距仪8"},
+            {"rangefinder9", "测距仪9"},
+            {"rate_control", "速率控制"},
+            {"rateattitude", "姿态速率"},
+            {"rateposition", "位置速率"},
+            {"raterc", "RC速率"},
+            {"ratesensors", "传感器速率"},
+            {"ratestatus", "状态速率"},
+            {"rc_receiver", "RC接收机"},
+            {"remnoise", "远端数传噪声"},
+            {"remotesnrdb", "数传远端信噪比"},
+            {"remrssi", "远端数传信号强度"},
+            {"revthrottle", "反推油门"},
+            {"roll", "横滚"},
+            {"rpm1", "转速1"},
+            {"rpm2", "转速2"},
+            {"rssi", "数传信号强度"},
+            {"rxerrors", "接收错误数"},
+            {"rxrssi", "接收机信号强度"},
+            {"safetyactive", "安全开关生效"},
+            {"satcom", "卫星通信"},
+            {"satcount", "卫星数"},
+            {"satcount2", "卫星数2"},
+            {"satcountB", "卫星数B"},
+            {"servovoltage", "舵机轨电压"},
+            {"sonarrange", "声呐测距"},
+            {"sonarvoltage", "声呐电压"},
+            {"speedup", "加速倍率"},
+            {"target_bearing", "目标方位"},
+            {"targetairspeed", "目标空速"},
+            {"targetalt", "目标高度"},
+            {"targetaltd100", "目标高度除100"},
+            {"ter_alt", "地形高度"},
+            {"ter_curalt", "地形当前高度"},
+            {"ter_load", "地形加载"},
+            {"ter_pend", "地形待处理"},
+            {"ter_space", "地形空间"},
+            {"terrain", "地形"},
+            {"terrainactive", "地形数据生效"},
+            {"timeInAir", "飞行时间"},
+            {"timeInAirMinSec", "飞行时间"},
+            {"timeSinceArmInAir", "解锁后飞行时间"},
+            {"timesincelastshot", "上次拍照至今"},
+            {"toh", "到家剩余时间"},
+            {"tot", "到目标剩余时间"},
+            {"turng", "转弯过载"},
+            {"turnrate", "转弯率"},
+            {"txbuffer", "发送缓冲"},
+            {"verticalspeed", "升降速度"},
+            {"verticalspeed_fpm", "升降速度英尺每分"},
+            {"vibeclip0", "振动削波0"},
+            {"vibeclip1", "振动削波1"},
+            {"vibeclip2", "振动削波2"},
+            {"vibex", "振动X"},
+            {"vibey", "振动Y"},
+            {"vibez", "振动Z"},
+            {"vlen", "速度矢量长度"},
+            {"voltageflag", "电压标志"},
+            {"vtol_state", "VTOL状态"},
+            {"vx", "X轴速度"},
+            {"vy", "Y轴速度"},
+            {"vz", "Z轴速度"},
+            {"watts", "功率"},
+            {"wind_dir", "风向"},
+            {"wind_vel", "风速"},
+            {"wp_dist", "到航点距离"},
+            {"wpno", "航点编号"},
+            {"xpdr_adsb_tx_sys_fail", "应答机ADSB发射故障"},
+            {"xpdr_airborne_status", "应答机空中状态"},
+            {"xpdr_board_temperature", "应答机板温度"},
+            {"xpdr_es1090_tx_enabled", "应答机1090ES发射启用"},
+            {"xpdr_gps_no_fix", "应答机GPS无定位"},
+            {"xpdr_gps_unavail", "应答机GPS不可用"},
+            {"xpdr_ident_active", "应答机识别激活"},
+            {"xpdr_interrogated_since_last", "应答机上次以来被询问"},
+            {"xpdr_maint_req", "应答机需要维护"},
+            {"xpdr_mode_A_enabled", "应答机A模式应答启用"},
+            {"xpdr_mode_A_squawk_code", "应答机A模式应答码"},
+            {"xpdr_mode_C_enabled", "应答机C模式应答启用"},
+            {"xpdr_mode_S_enabled", "应答机S模式应答启用"},
+            {"xpdr_nacp", "应答机NACp"},
+            {"xpdr_nic", "应答机NIC"},
+            {"xpdr_status_pending", "应答机状态待更新"},
+            {"xpdr_status_unavail", "应答机状态不可用"},
+            {"xpdr_x_bit_status", "应答机X位状态"},
+            {"xtrack_error", "偏航距误差"},
+            {"xy_position_control", "水平位置控制"},
+            {"yaw", "航向"},
+            {"yaw_position", "航向位置"},
+            {"pidi", "PID 积分"},
+        };
+
+        public override bool Init() { return true; }
+
+        public override bool Loaded()
+        {
+            loopratehz = 4; // 4Hz：选择窗是模态对话框，打开后要尽快补译
+            return true;
+        }
+
+        static bool HasChinese(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return false;
+            for (int i = 0; i < s.Length; i++)
+                if (s[i] > 0x2E80) return true;
+            return false;
+        }
+
+        // 从 "Altitude (m)" / "Time in Air (min.sec)" 抠出 " (m)" / " (min.sec)" 单位后缀
+        static string UnitOf(string desc)
+        {
+            if (string.IsNullOrEmpty(desc)) return "";
+            int p = desc.LastIndexOf('(');
+            if (p < 0) return "";
+            int q = desc.IndexOf(')', p);
+            if (q < 0) return "";
+            string u = desc.Substring(p + 1, q - p - 1);
+            if (u.Length == 0 || u.Length > 12) return "";
+            return " (" + u + ")";
+        }
+
+        // 取 QuickView 绑定的字段名：优先 number 绑定，兜底 Tag
+        static string FieldOf(QuickView qv)
+        {
+            try
+            {
+                foreach (Binding b in qv.DataBindings)
+                {
+                    if (b.PropertyName != "number") continue;
+                    string f = b.BindingMemberInfo.BindingField;
+                    if (!string.IsNullOrEmpty(f)) return f;
+                }
+            }
+            catch { }
+            try { if (qv.Tag != null) return qv.Tag.ToString(); } catch { }
+            return "";
+        }
+
+        static void TranslateQuickViews(Control c)
+        {
+            if (c == null) return;
+            foreach (Control ch in c.Controls)
+            {
+                QuickView qv = ch as QuickView;
+                if (qv != null)
+                {
+                    try
+                    {
+                        string d = qv.desc;
+                        if (!string.IsNullOrEmpty(d) && !HasChinese(d))
+                        {
+                            string f = FieldOf(qv);
+                            string zh;
+                            if (!string.IsNullOrEmpty(f) && FieldZh.TryGetValue(f, out zh))
+                                qv.desc = zh + UnitOf(d);
+                        }
+                    }
+                    catch { }
+                }
+                TranslateQuickViews(ch);
+            }
+        }
+
+        // Display This 选择窗：Name="select"，内含若干 CheckBox，Name = 原字段名，Text = 描述/字段名
+        static void TranslateSelectForm(Form f)
+        {
+            if (f == null || f.IsDisposed) return;
+            try
+            {
+                foreach (Control c in f.Controls)
+                {
+                    CheckBox cb = c as CheckBox;
+                    if (cb == null) continue;
+                    string t = cb.Text;
+                    if (string.IsNullOrEmpty(t)) continue;
+                    // 幂等：已含「中文名（原名）」格式则跳过
+                    if (t.EndsWith("）") && t.IndexOf('（') >= 0) continue;
+                    if (HasChinese(t)) continue;   // 自定义字段名等已有中文的不动
+                    string zh;
+                    if (!FieldZh.TryGetValue(cb.Name, out zh)) continue;
+                    cb.Text = zh + "（" + cb.Name + "）";
+                }
+            }
+            catch { }
+        }
+
+        void DoTranslate()
+        {
+            try
+            {
+                Control mf = Host.MainForm;
+                if (mf != null && !mf.IsDisposed) TranslateQuickViews(mf);
+            }
+            catch { }
+            try
+            {
+                FormCollection forms = Application.OpenForms;
+                for (int i = 0; i < forms.Count; i++)
+                {
+                    Form f = forms[i];
+                    if (f != null && f.Name == "select") TranslateSelectForm(f);
+                }
+            }
+            catch { }
+        }
+
+        public override bool Loop()
+        {
+            try
+            {
+                Control mf = Host.MainForm;
+                if (mf == null || mf.IsDisposed) return true;
+                if (mf.InvokeRequired) mf.BeginInvoke((Action)DoTranslate);
+                else DoTranslate();
+            }
+            catch { }
+            return true;
+        }
+
+        public override bool Exit() { return true; }
+    }
+}
