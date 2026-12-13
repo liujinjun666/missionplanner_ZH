@@ -76,19 +76,28 @@
 漏掉就会「翻译不全」。除 `VTOL` / `CAN` / `UAVCAN` / `GPS` 等专业缩写外全部有可读中文。
 
 **解决显示不全（2026-12-13 反馈）**：
-① `DropDownWidth` 按 `原名（中文）` 字符估宽自适应（中文 1×字高、英数 0.55×，+26 给勾选区），
-夹在 280~620px，覆盖最长项 `STORM32_DO_GIMBAL_MANAGER_CONTROL_PITCHYAW（…）`；
-② 挂 `DataGridView.CellToolTipTextNeeded`，**鼠标放到 Cmd 单元格上显示 `原名（中文）` 全文**。
-估宽是纯算术循环（约 1 万次），不用 `TextRenderer.MeasureText`，不影响打开页面速度。
+① **列级 `DataGridViewComboBoxColumn.DropDownWidth = 620` 才是源头**：只在
+`EditingControlShowing` 里设编辑控件的 `DropDownWidth` 会被 DataGridView 重设（实测下拉仍约 200px），
+另在 `OnEditingControlShowing` 用字符估宽（中文 1×字高、英数 0.55×，+26，夹 280~620）做双保险，
+覆盖最长项 `STORM32_DO_GIMBAL_MANAGER_CONTROL_PITCHYAW（…）`；
+② **悬停全文**：`CellToolTipTextNeeded` 在 MP 里不触发，改用
+`CellMouseEnter` + `ToolTip.Show` 显示单元格 `原名（中文）` 全文；下拉项则用
+`GetComboBoxInfo` 取原生 ListBox 句柄、`NativeWindow` 子类化只接 `WM_MOUSEMOVE`，
+用 `LB_ITEMFROMPOINT` 定位当前项后 `ToolTip.Show` 显示该项全文（`DropDownClosed` 释放句柄）。
+全程事件驱动、零轮询，估宽是纯算术循环（约 1 万次），不用 `TextRenderer.MeasureText`。
 
 飞行计划页懒加载：`mf.ControlAdded` 事件触发挂钩 + 1Hz Loop 只在未挂上时轻试一次，挂上后空转。
+
+**译名约定（用户 2026-12-13 指定）**：`VTOL` → 「多旋翼」（`VTOL_TAKEOFF`→多旋翼起飞、
+`DO_VTOL_TRANSITION`→多旋翼过渡）；Plane/飞行计划语境下 `LOITER` → 「盘旋」，
+`TURNS`/`TURN` → 「圈数」（`LOITER_TURNS`→盘旋圈数、`LOITER_UNLIM`→无限盘旋）。
 
 ## 部署
 
 对话里直接点 **`一键部署zh-display插件.bat`** 文件卡片 → UAC 点「是」。
 bat 自提权、只拷 `zh-display-cn.cs` 一个文件、打印源/目标字节数、10 秒倒计时自动重启 MP。
 
-1. 核对打印的 **目标 54,988 字节** 与源码一致（不一致说明没拷成功）。
+1. 核对打印的 **目标 60,309 字节** 与源码一致（不一致说明没拷成功）。
 2. 完全退出 Mission Planner 再启动（插件只在启动时编译，热替换不生效）。
 3. 验证：飞行数据页「快速」栏无英文项；双击任一快速栏项，Display This 里显示
    「原字段名（中文名）」且各列不重叠，勾选后快速栏数值仍正常（不能被除 100 或错位）。

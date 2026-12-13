@@ -487,10 +487,10 @@ WAYPOINT_USER_5""".split()
 CMD_EXPLICIT = {
     'WAYPOINT': '航点',
     'SPLINE_WAYPOINT': '样条航点',
-    'LOITER_UNLIM': '无限悬停',
-    'LOITER_TURN': '盘旋悬停',
-    'LOITER_TURNS': '盘旋悬停',
-    'LOITER_TIME': '定时悬停',
+    'LOITER_UNLIM': '无限盘旋',
+    'LOITER_TURN': '盘旋圈数',
+    'LOITER_TURNS': '盘旋圈数',
+    'LOITER_TIME': '定时盘旋',
     'RETURN_TO_LAUNCH': '返航',
     'LAND': '降落',
     'TAKEOFF': '起飞',
@@ -530,9 +530,9 @@ CMD_EXPLICIT = {
     'DO_FENCE_ENABLE': '围栏使能',
     'DO_RALLY_LAND': '集结点降落',
     'DO_INVERTED_FLIGHT': '倒飞',
-    'DO_VTOL_TRANSITION': 'VTOL 过渡',
-    'VTOL_TAKEOFF': 'VTOL 起飞',
-    'VTOL_LAND': 'VTOL 降落',
+    'DO_VTOL_TRANSITION': '多旋翼过渡',
+    'VTOL_TAKEOFF': '多旋翼起飞',
+    'VTOL_LAND': '多旋翼降落',
     'PAYLOAD_PLACE': '投放载荷',
     'SCRIPT_TIME': '脚本定时',
     'DO_SEND_SCRIPT_MESSAGE': '发送脚本消息',
@@ -554,9 +554,9 @@ CMD_EXPLICIT = {
     'NAV_WAYPOINT': '航点',
     'NAV_TAKEOFF': '起飞',
     'NAV_LAND': '降落',
-    'NAV_LOITER_UNLIM': '无限悬停',
-    'NAV_LOITER_TURNS': '盘旋悬停',
-    'NAV_LOITER_TIME': '定时悬停',
+    'NAV_LOITER_UNLIM': '无限盘旋',
+    'NAV_LOITER_TURNS': '盘旋圈数',
+    'NAV_LOITER_TIME': '定时盘旋',
     'NAV_RETURN_TO_LAUNCH': '返航',
     'NAV_CONTINUE_AND_CHANGE_ALT': '继续并改高度',
     'NAV_SPLINE_WAYPOINT': '样条航点',
@@ -573,7 +573,7 @@ CMD_EXPLICIT = {
     'DO_FOLLOW': '跟随',
     'DO_FOLLOW_REPOSITION': '跟随重定位',
     'DO_FIGURE_EIGHT': '八字飞行',
-    'NAV_LOITER_TO_ALT': '定高悬停',
+    'NAV_LOITER_TO_ALT': '定高盘旋',
     'SET_EKF_SOURCE_SET': '设置导航滤波源',
     'DO_INVERTED_FLIGHT_DIST': '设置倒飞距离',
 }
@@ -581,10 +581,10 @@ CMD_EXPLICIT = {
 CMD_WORDS = [
     ('WAYPOINT', '航点'),
     ('SPLINE', '样条'),
-    ('LOITER', '悬停'),
+    ('LOITER', '盘旋'),
     ('UNLIM', '无限'),
-    ('TURNS', '圈'),
-    ('TURN', '圈'),
+    ('TURNS', '圈数'),
+    ('TURN', '圈数'),
     ('TIME', '时间'),
     ('RETURN', '返回'),
     ('LAUNCH', '返航'),
@@ -635,7 +635,7 @@ CMD_WORDS = [
     ('RALLY', '集结'),
     ('INVERTED', '倒飞'),
     ('FLIGHT', '飞行'),
-    ('VTOL', 'VTOL'),
+    ('VTOL', '多旋翼'),
     ('TRANSITION', '过渡'),
     ('AUX', '辅助'),
     ('FUNCTION', '功能'),
@@ -898,6 +898,61 @@ namespace ZhDisplayCn
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
         const int WM_SETREDRAW = 0x000B;
+
+        // 下拉列表悬停全文：GetComboBoxInfo 取原生 ListBox 句柄，NativeWindow 只挂 WM_MOUSEMOVE，零轮询
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool GetComboBoxInfo(IntPtr hwnd, ref COMBOBOXINFO pcbi);
+        const int LB_ITEMFROMPOINT = 0x01A9;
+        const int WM_MOUSEMOVE = 0x0200;
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        struct COMBOBOXINFO
+        {
+            public int cbSize;
+            public RECT rcItem;
+            public RECT rcButton;
+            public int stateButton;
+            public IntPtr hwndCombo;
+            public IntPtr hwndItem;
+            public IntPtr hwndList;
+        }
+
+        static ToolTip cmdTip;
+        static ComboBox cmdCb;
+        static DropListHook cmdListHook;
+
+        class DropListHook : NativeWindow
+        {
+            public ComboBox Cb;
+            public ToolTip Tip;
+            public int LastIdx = -1;
+
+            protected override void WndProc(ref Message m)
+            {
+                base.WndProc(ref m);
+                if (m.Msg != WM_MOUSEMOVE || Cb == null || Tip == null) return;
+                try
+                {
+                    int r = SendMessage(Handle, LB_ITEMFROMPOINT, IntPtr.Zero, m.LParam).ToInt32();
+                    if ((r >> 16) != 0) return;
+                    int idx = r & 0xFFFF;
+                    if (idx == LastIdx) return;
+                    LastIdx = idx;
+                    if (idx < 0 || idx >= Cb.Items.Count) return;
+                    string n = Cb.Items[idx].ToString();
+                    string z;
+                    if (!CmdZh.TryGetValue(n, out z)) z = "";
+                    string t = z.Length > 0 ? n + "（" + z + "）" : n;
+                    Point pt = Cb.PointToClient(Control.MousePosition);
+                    Tip.Hide(Cb);
+                    Tip.Show(t, Cb, pt.X + 12, pt.Y + 18, 4000);
+                }
+                catch { }
+            }
+        }
 
         public override bool Init() { return true; }
 
@@ -1188,8 +1243,16 @@ namespace ZhDisplayCn
                 if (mf == null || mf.IsDisposed) return;
                 DataGridView dgv = FindByName(mf, "Commands") as DataGridView;
                 if (dgv == null) return;
+                // 列级 DropDownWidth 才是源头：编辑控件的 DropDownWidth 会被 DataGridView 重设，
+                // 只在 EditingControlShowing 里设会被覆盖（实测下拉仍只有约 200px，中文被裁）
+                foreach (DataGridViewColumn col in dgv.Columns)
+                {
+                    DataGridViewComboBoxColumn cc = col as DataGridViewComboBoxColumn;
+                    if (cc != null && cc.Items.Contains("WAYPOINT")) cc.DropDownWidth = 620;
+                }
                 dgv.EditingControlShowing += OnEditingControlShowing;
-                dgv.CellToolTipTextNeeded += OnCmdTooltip;
+                dgv.CellMouseEnter += OnCmdCellEnter;
+                dgv.CellMouseLeave += OnCmdCellLeave;
                 plannerHooked = true;
             }
             catch { }
@@ -1213,9 +1276,15 @@ namespace ZhDisplayCn
                     if (it != null && it.ToString() == "WAYPOINT") { isCmd = true; break; }
                 }
                 if (!isCmd) return;
+                cmdCb = cb;
+                if (cmdTip == null) { cmdTip = new ToolTip(); cmdTip.ShowAlways = true; }
                 cb.DrawMode = DrawMode.OwnerDrawFixed;
                 cb.DrawItem -= OnDrawCmd;
                 cb.DrawItem += OnDrawCmd;
+                cb.DropDown -= OnCmdDropDown;
+                cb.DropDown += OnCmdDropDown;
+                cb.DropDownClosed -= OnCmdDropDownClosed;
+                cb.DropDownClosed += OnCmdDropDownClosed;
                 // 自适应下拉宽度：字符估宽让「原名（中文）」全文显示，不用 GDI 逐项测量
                 int ch = (int)(cb.Font.Size * 1.5f + 0.5f);
                 if (ch < 12) ch = 12;
@@ -1238,21 +1307,71 @@ namespace ZhDisplayCn
             catch { }
         }
 
-        // 鼠标放到 Cmd 单元格时显示全文（用户建议的悬停提示）
-        void OnCmdTooltip(object sender, DataGridViewCellToolTipTextNeededEventArgs e)
+        bool IsCmdColumn(DataGridView dgv, int ci)
+        {
+            if (ci < 0 || ci >= dgv.Columns.Count) return false;
+            DataGridViewColumn col = dgv.Columns[ci];
+            if (col.Name == "Command") return true;
+            DataGridViewComboBoxColumn cc = col as DataGridViewComboBoxColumn;
+            return cc != null && cc.Items.Contains("WAYPOINT");
+        }
+
+        // 鼠标放到 Cmd 单元格上显示全文；CellToolTipTextNeeded 在 MP 里不触发，改用 CellMouseEnter + ToolTip
+        void OnCmdCellEnter(object sender, DataGridViewCellMouseEventArgs e)
         {
             try
             {
                 if (e.RowIndex < 0 || e.ColumnIndex < 0) return;
                 DataGridView dgv = sender as DataGridView;
-                if (dgv == null) return;
-                if (e.ColumnIndex != 0 && dgv.Columns[e.ColumnIndex].Name != "Command") return;
+                if (dgv == null || !IsCmdColumn(dgv, e.ColumnIndex)) return;
                 object v = dgv.Rows[e.RowIndex].Cells[e.ColumnIndex].Value;
                 if (v == null) return;
                 string n = v.ToString();
                 string z;
                 if (!CmdZh.TryGetValue(n, out z)) z = "";
-                e.ToolTipText = z.Length > 0 ? n + "（" + z + "）" : n;
+                if (z.Length == 0) return;
+                if (cmdTip == null) { cmdTip = new ToolTip(); cmdTip.ShowAlways = true; }
+                Point pt = dgv.PointToClient(Control.MousePosition);
+                cmdTip.Show(n + "（" + z + "）", dgv, pt.X + 12, pt.Y + 18, 4000);
+            }
+            catch { }
+        }
+
+        void OnCmdCellLeave(object sender, DataGridViewCellEventArgs e)
+        {
+            try { if (cmdTip != null && cmdCb != null && cmdCb.IsDisposed == false) cmdTip.Hide(cmdCb); }
+            catch { }
+        }
+
+        // 下拉展开时把原生 ListBox 子类化，鼠标移到哪一项就显示那一项的「原名（中文）」全文
+        void OnCmdDropDown(object sender, EventArgs e)
+        {
+            try
+            {
+                ComboBox cb = sender as ComboBox;
+                if (cb == null) return;
+                COMBOBOXINFO ci = new COMBOBOXINFO();
+                ci.cbSize = System.Runtime.InteropServices.Marshal.SizeOf(typeof(COMBOBOXINFO));
+                if (!GetComboBoxInfo(cb.Handle, ref ci) || ci.hwndList == IntPtr.Zero) return;
+                if (cmdListHook == null) cmdListHook = new DropListHook();
+                cmdListHook.Cb = cb;
+                cmdListHook.Tip = cmdTip;
+                cmdListHook.LastIdx = -1;
+                if (cmdListHook.Handle != ci.hwndList)
+                {
+                    if (cmdListHook.Handle != IntPtr.Zero) cmdListHook.ReleaseHandle();
+                    cmdListHook.AssignHandle(ci.hwndList);
+                }
+            }
+            catch { }
+        }
+
+        void OnCmdDropDownClosed(object sender, EventArgs e)
+        {
+            try
+            {
+                if (cmdTip != null && cmdCb != null) cmdTip.Hide(cmdCb);
+                if (cmdListHook != null && cmdListHook.Handle != IntPtr.Zero) cmdListHook.ReleaseHandle();
             }
             catch { }
         }
