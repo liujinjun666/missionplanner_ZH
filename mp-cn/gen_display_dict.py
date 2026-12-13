@@ -46,9 +46,9 @@ EXPLICIT = {
     'failsafe': '失控保护', 'rxrssi': '接收机信号强度', 'crit_AOA': '临界迎角',
     'verticalspeed': '升降速度', 'glide_ratio': '滑翔比', 'nav_roll': '目标横滚',
     'nav_pitch': '目标俯仰', 'nav_bearing': '目标方位', 'target_bearing': '目标方位',
-    'wp_dist': '到航点距离', 'alt_error': '高度误差', 'ber_error': '方位误差',
+    'wp_dist': '目标距离', 'alt_error': '高度误差', 'ber_error': '方位误差',
     'aspd_error': '空速误差', 'xtrack_error': '偏航距误差',
-    'wpno': '航点编号', 'mode': '飞行模式', 'climbrate': '爬升率',
+    'wpno': '目标航点', 'ch3percent': '油门', 'mode': '飞行模式', 'climbrate': '爬升率',
     'tot': '到目标剩余时间', 'toh': '到家剩余时间', 'distTraveled': '行驶距离',
     'timeSinceArmInAir': '解锁后飞行时间', 'timeInAir': '飞行时间', 'timeInAirMinSec': '飞行时间',
     'turnrate': '转弯率', 'radius': '转弯半径', 'wind_dir': '风向', 'wind_vel': '风速',
@@ -337,6 +337,12 @@ namespace ZhDisplayCn
             return "";
         }
 
+        // 官方 zh-Hans 已译的项也要按用户指定改名（如「航点编号」→「目标航点」）
+        static readonly HashSet<string> ForceZh = new HashSet<string>(new string[]
+        {
+            "ch3percent", "wpno", "wp_dist"
+        });
+
         static void TranslateQuickViews(Control c)
         {
             if (c == null) return;
@@ -348,12 +354,19 @@ namespace ZhDisplayCn
                     try
                     {
                         string d = qv.desc;
-                        if (!string.IsNullOrEmpty(d) && !HasChinese(d))
+                        if (!string.IsNullOrEmpty(d))
                         {
                             string f = FieldOf(qv);
                             string zh;
                             if (!string.IsNullOrEmpty(f) && FieldZh.TryGetValue(f, out zh))
-                                qv.desc = zh + UnitOf(d);
+                            {
+                                // 已有中文的项默认不碰（保护测距仪/官方译名），强制项除外
+                                if (!HasChinese(d) || ForceZh.Contains(f))
+                                {
+                                    string nd = zh + UnitOf(d);
+                                    if (qv.desc != nd) qv.desc = nd;
+                                }
+                            }
                         }
                     }
                     catch { }

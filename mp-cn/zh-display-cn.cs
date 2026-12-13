@@ -177,7 +177,7 @@ namespace ZhDisplayCn
             {"ch32out", "通道32输出"},
             {"ch3in", "通道3输入"},
             {"ch3out", "通道3输出"},
-            {"ch3percent", "通道3百分比"},
+            {"ch3percent", "油门"},
             {"ch4in", "通道4输入"},
             {"ch4out", "通道4输出"},
             {"ch5in", "通道5输入"},
@@ -510,8 +510,8 @@ namespace ZhDisplayCn
             {"watts", "功率"},
             {"wind_dir", "风向"},
             {"wind_vel", "风速"},
-            {"wp_dist", "到航点距离"},
-            {"wpno", "航点编号"},
+            {"wp_dist", "目标距离"},
+            {"wpno", "目标航点"},
             {"xpdr_adsb_tx_sys_fail", "应答机ADSB发射故障"},
             {"xpdr_airborne_status", "应答机空中状态"},
             {"xpdr_board_temperature", "应答机板温度"},
@@ -583,6 +583,12 @@ namespace ZhDisplayCn
             return "";
         }
 
+        // 官方 zh-Hans 已译的项也要按用户指定改名（如「航点编号」→「目标航点」）
+        static readonly HashSet<string> ForceZh = new HashSet<string>(new string[]
+        {
+            "ch3percent", "wpno", "wp_dist"
+        });
+
         static void TranslateQuickViews(Control c)
         {
             if (c == null) return;
@@ -594,12 +600,19 @@ namespace ZhDisplayCn
                     try
                     {
                         string d = qv.desc;
-                        if (!string.IsNullOrEmpty(d) && !HasChinese(d))
+                        if (!string.IsNullOrEmpty(d))
                         {
                             string f = FieldOf(qv);
                             string zh;
                             if (!string.IsNullOrEmpty(f) && FieldZh.TryGetValue(f, out zh))
-                                qv.desc = zh + UnitOf(d);
+                            {
+                                // 已有中文的项默认不碰（保护测距仪/官方译名），强制项除外
+                                if (!HasChinese(d) || ForceZh.Contains(f))
+                                {
+                                    string nd = zh + UnitOf(d);
+                                    if (qv.desc != nd) qv.desc = nd;
+                                }
+                            }
                         }
                     }
                     catch { }
