@@ -37,9 +37,14 @@
   **性能 / 不闪英文**：不用 `TextRenderer.MeasureText` 逐控件量（500 次 GDI 调用会卡住
   ShowDialog），改字符估宽；整批 `SuspendLayout()` / `ResumeLayout(false)` 包住文本替换与重排，
   先关 `AutoSize` 再改文本，属性赋值前比对。
-  只递归找一次 `tabQuick` 并缓存，**每轮只扫这几十个控件**，不再扫整棵主窗体树；
-  因此 `loopratehz` 可提到 **10Hz**，`Loaded()` 里再立即抢翻译一次，
-  启动 / 切页后英文最多出现约 100ms。找不到 `tabQuick` 时每 10 次 Loop 全树兜底。
+  **事件驱动，零轮询**：`HookOnce()` 只递归找一次 `tabQuick` 并缓存，挂
+  `tabQuick.VisibleChanged`、`tableLayoutPanelQuick.ControlAdded`、
+  `tabControlactions.SelectedIndexChanged`（反射挂）、`MainForm.Deactivate`（模态选择窗打开时主窗体失焦）
+  四个事件，事件触发时只扫快速栏这几十个控件并立即翻译；`Loaded()` 里先抢译一次。
+  `loopratehz = 1` 且只在事件尚未挂上时做一次极轻重试，挂上后 Loop 完全空转 —— 不增加启动/切页负担。
+  **为什么不改卫星资源 DLL**：官方 exe 逐字节不动的发行路线下，真正的源头替换要重建
+  `zh-Hans\*.resources.dll`，需要 .NET Framework SDK 的 `resgen`/`al`（目标机一般没有），
+  且会破坏「免编译」约定；事件驱动在效果上等价于「控件一出现就是中文」，且零运行时开销。
 - 幂等：快速栏 `desc` 已含中文则跳过（保护测距仪插件的「测距仪N (m)」）；
   选择窗文本已含全角「（…）」或已含中文则跳过。
 - **指定改名**：用户 2026-12-13 要求 `ch3percent` → 「油门」、`wpno` → 「目标航点」、
@@ -54,7 +59,7 @@
 对话里直接点 **`一键部署zh-display插件.bat`** 文件卡片 → UAC 点「是」。
 bat 自提权、只拷 `zh-display-cn.cs` 一个文件、打印源/目标字节数、10 秒倒计时自动重启 MP。
 
-1. 核对打印的 **目标 34,419 字节** 与源码一致（不一致说明没拷成功）。
+1. 核对打印的 **目标 35,707 字节** 与源码一致（不一致说明没拷成功）。
 2. 完全退出 Mission Planner 再启动（插件只在启动时编译，热替换不生效）。
 3. 验证：飞行数据页「快速」栏无英文项；双击任一快速栏项，Display This 里显示
    「原字段名（中文名）」且各列不重叠，勾选后快速栏数值仍正常（不能被除 100 或错位）。

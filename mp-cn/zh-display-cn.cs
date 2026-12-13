@@ -541,13 +541,13 @@ namespace ZhDisplayCn
 
         public override bool Loaded()
         {
-            loopratehz = 10; // 10Hz：新页面/新窗口出现后 100ms 内补译，避免先显示英文
-            // 启动时立即抢翻译一次，不等第一次 Loop
+            // 事件驱动：不用轮询。Loop 只以 1Hz 检查事件是否挂上（挂上后什么都不做）
+            loopratehz = 1;
             try
             {
                 Control mf = Host.MainForm;
                 if (mf != null && !mf.IsDisposed)
-                    mf.BeginInvoke((Action)DoTranslate);
+                    mf.BeginInvoke((Action)HookOnce);
             }
             catch { }
             return true;
@@ -597,7 +597,7 @@ namespace ZhDisplayCn
             "ch3percent", "wpno", "wp_dist"
         });
 
-        // 只递归找一次「快速」页（tabQuick）并缓存；之后每轮只扫这几十个控件，不扫整棵主窗体树
+        // 只递归找一次「快速」页（tabQuick）并缓存；事件触发时只扫这几十个控件，不扫整棵主窗体树
         Control quickRoot;
 
         static Control FindByName(Control c, string name)
@@ -610,21 +610,6 @@ namespace ZhDisplayCn
                 if (r != null) return r;
             }
             return null;
-        }
-
-        void TranslateQuick()
-        {
-            try
-            {
-                Control mf = Host.MainForm;
-                if (mf == null || mf.IsDisposed) return;
-                if (quickRoot == null || quickRoot.IsDisposed)
-                    quickRoot = FindByName(mf, "tabQuick");
-                if (quickRoot != null) { TranslateQuickViews(quickRoot); return; }
-                // 页面还没建好时低频全树兜底，避免 10Hz 扫整棵控件树
-                if ((_tick % 10) == 0) TranslateQuickViews(mf);
-            }
-            catch { }
         }
 
         static void TranslateQuickViews(Control c)
@@ -762,9 +747,50 @@ namespace ZhDisplayCn
         }
 
         // quick=false 时只做轻量的选择窗检查；递归扫主窗体控件树每 5 次 Loop 才做一次
-        void DoTranslate()
+        // 挂一次事件：快速栏页显示/加控件/切页签、主窗体失焦（模态选择窗打开）时即时翻译
+        bool hooked;
+
+        void HookOnce()
         {
-            TranslateQuick();
+            if (hooked) return;
+            try
+            {
+                Control mf = Host.MainForm;
+                if (mf == null || mf.IsDisposed) return;
+                quickRoot = FindByName(mf, "tabQuick");
+                if (quickRoot == null) return;   // 页面还没建好，下个 Loop 再试
+                Control tlp = FindByName(mf, "tableLayoutPanelQuick");
+                Control tabs = FindByName(mf, "tabControlactions");
+                quickRoot.VisibleChanged += OnQuickChanged;
+                if (tlp != null) tlp.ControlAdded += OnControlAdded;
+                if (tabs != null)
+                {
+                    // 反射挂页签切换事件，避免强依赖 TabControl 类型
+                    System.Reflection.EventInfo ei = tabs.GetType().GetEvent("SelectedIndexChanged");
+                    if (ei != null) ei.AddEventHandler(tabs, new EventHandler(OnQuickChanged));
+                }
+                Form fm = mf as Form;
+                if (fm != null) fm.Deactivate += OnMainDeactivate;
+                hooked = true;
+                OnQuickChanged(null, EventArgs.Empty);   // 启动时立即译一次
+            }
+            catch { }
+        }
+
+        void OnQuickChanged(object sender, EventArgs e)
+        {
+            try { if (quickRoot != null && !quickRoot.IsDisposed) TranslateQuickViews(quickRoot); }
+            catch { }
+        }
+
+        void OnControlAdded(object sender, ControlEventArgs e)
+        {
+            OnQuickChanged(sender, EventArgs.Empty);
+        }
+
+        void OnMainDeactivate(object sender, EventArgs e)
+        {
+            // ShowDialog 打开 Display This 时主窗体失焦，此时处理选择窗（无需轮询）
             try
             {
                 FormCollection forms = Application.OpenForms;
@@ -777,17 +803,17 @@ namespace ZhDisplayCn
             catch { }
         }
 
-        int _tick;
-
         public override bool Loop()
         {
+            // 仅在事件尚未挂上时（页面晚加载）做一次极轻重试；挂上后完全空转
             try
             {
-                _tick++;
-                Control mf = Host.MainForm;
-                if (mf == null || mf.IsDisposed) return true;
-                if (mf.InvokeRequired) mf.BeginInvoke((Action)DoTranslate);
-                else DoTranslate();
+                if (!hooked)
+                {
+                    Control mf = Host.MainForm;
+                    if (mf != null && !mf.IsDisposed)
+                        mf.BeginInvoke((Action)HookOnce);
+                }
             }
             catch { }
             return true;
