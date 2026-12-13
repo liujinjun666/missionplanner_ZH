@@ -1170,13 +1170,13 @@ namespace ZhOutput
                 Node n = nodes[i];
                 float pwm = outVal[n.Ch];
                 float pct = Pct(n.Ch, pwm);
-                float sc = (n.Kind == 0 && !isQuadPlane) ? 0.86f : 1f;
+                float sc = (n.Kind == 0 && !isQuadPlane) ? 0.73f : 1f;
                 float x = cx + n.X * RX * sc, y = cy + n.Y * RY * sc;
                 if (n.Kind == 0)
                 {
                     if (n.Layer == 1 && !isQuadPlane) { x += R * 0.10f; y += R * 0.10f; }
                     if (isQuadPlane) DrawQuadMotor(g, x, y, RX, RY, cy, n, pwm, pct);
-                    else DrawMotor(g, x, y, R * 0.150f, cy, n, pwm, pct);
+                    else DrawMotor(g, x, y, R * 0.43f, cy, n, pwm, pct);
                 }
                 else if (n.Kind == 1) DrawServo(g, x, y, RY * 0.08f, cy, n, pwm, pct);
                 else DrawThrottle(g, x, y, RY * 0.09f, cy, n, pwm, pct);
@@ -1267,38 +1267,40 @@ namespace ZhOutput
         // 绿色细机臂连到电机圆心、绿(CW)/蓝(CCW) 点状虚线圆 + 中心绿点；无黄弧、无文字
         void DrawCopterFrame(Graphics g, float cx, float cy, float R)
         {
-            float r = R * 0.150f;
-            using (Pen arm = new Pen(C_HUB, 2.2f))
-            using (Pen edge = new Pen(C_BODY_EDGE, 1.4f))
+            // 原图实测比例（以四电机中心间距为 1）：圈直径 0.59、中心块 0.26×0.44、
+            // 机臂线宽 0.022、圈线宽 0.026、中心点直径 0.11。画布中心间距 2*R*0.73 ≈ 230px
+            float r = R * 0.43f;
+            using (Pen arm = new Pen(C_HUB, 5f))
+            using (Pen edge = new Pen(C_BODY_EDGE, 3f))
             {
                 edge.DashStyle = DashStyle.Dot;
-                // 1) 绿色细机臂：中心块 -> 电机圆心（先画，根部被中心块覆盖）
                 for (int i = 0; i < nodes.Count; i++)
                 {
                     Node n = nodes[i];
                     if (n.Kind != 0) continue;
-                    float x = cx + n.X * R * 0.86f, y = cy + n.Y * R * 0.86f;
+                    float x = cx + n.X * R * 0.73f, y = cy + n.Y * R * 0.73f;
                     g.DrawLine(arm, cx, cy, x, y);
                 }
-                // 2) 中心绿色五边形（尖朝上，机头方向）+ 亮蓝点描边
-                float s = R * 0.13f;
+                float s = R * 0.38f;
                 PointF[] hub = {
-                    new PointF(cx, cy - s * 0.85f),
-                    new PointF(cx + s * 0.50f, cy - s * 0.35f),
-                    new PointF(cx + s * 0.50f, cy + s * 0.55f),
-                    new PointF(cx - s * 0.50f, cy + s * 0.55f),
-                    new PointF(cx - s * 0.50f, cy - s * 0.35f) };
+                    new PointF(cx, cy - s * 0.84f),
+                    new PointF(cx + s * 0.50f, cy - s * 0.34f),
+                    new PointF(cx + s * 0.50f, cy + s * 0.84f),
+                    new PointF(cx - s * 0.50f, cy + s * 0.84f),
+                    new PointF(cx - s * 0.50f, cy - s * 0.34f) };
                 using (SolidBrush hb = new SolidBrush(C_HUB))
                     g.FillPolygon(hb, hub);
                 g.DrawPolygon(edge, hub);
-                // 3) 电机：旋向点状虚线圆 + 中心绿色小圆（亮蓝点边）
+                // 中心块内显示飞控型号
+                Text(g, "ZeroOne", FONT_TINY, MP_BTN_TEXT, cx, cy - s * 0.10f, true);
+                Text(g, "X6", FONT_TINY, MP_BTN_TEXT, cx, cy + s * 0.12f, true);
                 for (int i = 0; i < nodes.Count; i++)
                 {
                     Node n = nodes[i];
                     if (n.Kind != 0) continue;
-                    float x = cx + n.X * R * 0.86f, y = cy + n.Y * R * 0.86f;
+                    float x = cx + n.X * R * 0.73f, y = cy + n.Y * R * 0.73f;
                     Color dc = n.Dir > 0 ? C_HUB : (n.Dir < 0 ? C_CCW : C_NYT);
-                    using (Pen dp = new Pen(dc, 2.6f))
+                    using (Pen dp = new Pen(dc, 6f))
                     {
                         dp.DashStyle = DashStyle.Dot;
                         g.DrawEllipse(dp, x - r, y - r, r * 2f, r * 2f);
