@@ -1286,17 +1286,15 @@ namespace ZhOutput
             {
                 edge.DashStyle = DashStyle.Dot;
                 // 机身：只在机头到机翼后缘这一段（参考图机身椭圆不拖到平尾）
-                g.FillEllipse(body, cx - RX * 0.10f, cy - RY * 0.95f, RX * 0.20f, RY * 1.07f);
-                g.DrawEllipse(edge, cx - RX * 0.10f, cy - RY * 0.95f, RX * 0.20f, RY * 1.07f);
                 for (int s = -1; s <= 1; s += 2)
                 {
                     // 主翼：左右两段，内端在机臂附近，不与机身相连
                     PointF[] wing = {
-                        new PointF(cx + s * RX * 0.42f, cy - RY * 0.10f),
+                        new PointF(cx, cy - RY * 0.10f),
                         new PointF(cx + s * RX * 0.96f, cy - RY * 0.06f),
                         new PointF(cx + s * RX * 1.00f, cy + RY * 0.06f),
                         new PointF(cx + s * RX * 0.96f, cy + RY * 0.14f),
-                        new PointF(cx + s * RX * 0.42f, cy + RY * 0.16f) };
+                        new PointF(cx, cy + RY * 0.16f) };
                     using (GraphicsPath gp = new GraphicsPath())
                     {
                         gp.AddLine(wing[0], wing[1]);
@@ -1338,6 +1336,9 @@ namespace ZhOutput
                     g.DrawLine(arm, ax, cy - RY * QP_FRONT_Y, ax, cy + RY * QP_REAR_Y);
                     g.DrawLine(link, ax, cy + RY * QP_REAR_Y, ax, cy + RY * 0.77f);
                 }
+                // 机身椭圆最后画，压在机翼横梁上：机翼与机身相连
+                g.FillEllipse(body, cx - RX * 0.10f, cy - RY * 0.95f, RX * 0.20f, RY * 1.07f);
+                g.DrawEllipse(edge, cx - RX * 0.10f, cy - RY * 0.95f, RX * 0.20f, RY * 1.07f);
                 using (SolidBrush hb = new SolidBrush(C_HUB))
                     g.FillRectangle(hb, cx - RX * 0.035f, cy + RY * 0.02f, RX * 0.07f, RY * 0.07f);
             }
