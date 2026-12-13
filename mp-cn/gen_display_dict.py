@@ -102,7 +102,7 @@ EXPLICIT = {
     'ekfposvert': 'EKF垂直位置', 'ekfvelv': 'EKF垂直速度', 'ekfcompv': 'EKF罗盘方差',
     'ekfteralt': 'EKF地形高度', 'press_abs': '绝对气压', 'press_abs2': '绝对气压2',
     'press_temp': '气压计温度', 'press_temp2': '气压计温度2',
-    'differential_pressure': '差压', 'QNH': 'QNH', 'HomeAlt': '家高度',
+    'differential_pressure': '差压', 'QNH': '修正海压', 'HomeAlt': '家高度',
     'GROUND_TRUTH': '真值', 'LASER_POSITION': '激光定位', 'VISION_POSITION': '视觉定位',
     'Value': '数值', 'geofence': '地理围栏', 'rpm1': '转速1', 'rpm2': '转速2',
     'vibex': '振动X', 'vibey': '振动Y', 'vibez': '振动Z',
@@ -229,6 +229,600 @@ def zh_of(name):
     return words_zh(name)
 
 
+
+# ── 航点命令（MAV_CMD）中文名生成：数据来自 mavlink common.xml + ardupilotmega.xml 的 MAV_CMD 枚举 ──
+# 命令名并集：本机 MAVLink.dll 的 MAV_CMD 枚举字段 + mavlink common/ardupilotmega.xml + 旧版字典键
+CMD_NAMES = """ACCELCAL_VEHICLE_POS
+ACTUATOR_TEST
+AIRFRAME_CONFIGURATION
+ALTITUDE_WAIT
+ARC_WAYPOINT
+ARM_AUTHORIZATION_REQUEST
+ATTITUDE_TIME
+BATTERY_RESET
+CAMERA_STOP_TRACKING
+CAMERA_TRACK_POINT
+CAMERA_TRACK_RECTANGLE
+CAN_FORWARD
+COMPONENT_ARM_DISARM
+CONDITION_CHANGE_ALT
+CONDITION_DELAY
+CONDITION_DISTANCE
+CONDITION_GATE
+CONDITION_LAST
+CONDITION_YAW
+CONFIGURE_ACTUATOR
+CONTINUE_AND_CHANGE_ALT
+CONTROL_HIGH_LATENCY
+DEBUG_TRAP
+DELAY
+DO_ACCEPT_MAG_CAL
+DO_ADSB_OUT_IDENT
+DO_AUTOTUNE_ENABLE
+DO_AUX_FUNCTION
+DO_CAM_TRIGG_DIST
+DO_CANCEL_MAG_CAL
+DO_CHANGE_ALTITUDE
+DO_CHANGE_SPEED
+DO_CONTROL_VIDEO
+DO_DIGICAM_CONFIGURE
+DO_DIGICAM_CONTROL
+DO_ENGINE_CONTROL
+DO_FENCE_ENABLE
+DO_FIGURE_EIGHT
+DO_FLIGHTTERMINATION
+DO_FOLLOW
+DO_FOLLOW_REPOSITION
+DO_GIMBAL_MANAGER_CONFIGURE
+DO_GIMBAL_MANAGER_PITCHYAW
+DO_GO_AROUND
+DO_GRIPPER
+DO_GUIDED_LIMITS
+DO_GUIDED_MASTER
+DO_ILLUMINATOR_CONFIGURE
+DO_INVERTED_FLIGHT
+DO_JUMP
+DO_JUMP_TAG
+DO_LAND_START
+DO_LAST
+DO_MOTOR_TEST
+DO_MOUNT_CONFIGURE
+DO_MOUNT_CONTROL
+DO_MOUNT_CONTROL_QUAT
+DO_ORBIT
+DO_PARACHUTE
+DO_PAUSE_CONTINUE
+DO_RALLY_LAND
+DO_REPEAT_RELAY
+DO_REPEAT_SERVO
+DO_REPOSITION
+DO_RETURN_PATH_START
+DO_SEND_BANNER
+DO_SEND_SCRIPT_MESSAGE
+DO_SET_ACTUATOR
+DO_SET_CAM_TRIGG_DIST
+DO_SET_CAM_TRIGG_INTERVAL
+DO_SET_GLOBAL_ORIGIN
+DO_SET_HOME
+DO_SET_MISSION_CURRENT
+DO_SET_MODE
+DO_SET_PARAMETER
+DO_SET_RELAY
+DO_SET_RESUME_REPEAT_DIST
+DO_SET_REVERSE
+DO_SET_ROI
+DO_SET_ROI_LOCATION
+DO_SET_ROI_NONE
+DO_SET_ROI_SYSID
+DO_SET_ROI_WPNEXT_OFFSET
+DO_SET_SAFETY_SWITCH_STATE
+DO_SET_SERVO
+DO_SET_STANDARD_MODE
+DO_SET_SYS_CMP_ID
+DO_SPRAYER
+DO_START_MAG_CAL
+DO_TRIGGER_CONTROL
+DO_VTOL_TRANSITION
+DO_WINCH
+EXTERNAL_POSITION_ESTIMATE
+EXTERNAL_WIND_ESTIMATE
+FENCE_CIRCLE_EXCLUSION
+FENCE_CIRCLE_INCLUSION
+FENCE_HOME_CIRCLE_INCLUSION
+FENCE_POLYGON_VERTEX_EXCLUSION
+FENCE_POLYGON_VERTEX_INCLUSION
+FENCE_RETURN_POINT
+FIXED_MAG_CAL
+FIXED_MAG_CAL_FIELD
+FIXED_MAG_CAL_YAW
+FLASH_BOOTLOADER
+FOLLOW
+GET_HOME_POSITION
+GET_MESSAGE_INTERVAL
+GIMBAL_AXIS_CALIBRATION_STATUS
+GIMBAL_FULL_RESET
+GIMBAL_REQUEST_AXIS_CALIBRATION
+GIMBAL_RESET
+GUIDED_CHANGE_ALTITUDE
+GUIDED_CHANGE_HEADING
+GUIDED_CHANGE_SPEED
+GUIDED_ENABLE
+ILLUMINATOR_ON_OFF
+IMAGE_START_CAPTURE
+IMAGE_STOP_CAPTURE
+INJECT_FAILURE
+JUMP_TAG
+LAND
+LAND_LOCAL
+LAST
+LOGGING_START
+LOGGING_STOP
+LOITER_TIME
+LOITER_TO_ALT
+LOITER_TURN
+LOITER_TURNS
+LOITER_UNLIM
+LOWEHEISER_SET_STATE
+MISSION_START
+NAV_ALTITUDE_WAIT
+NAV_ARC_WAYPOINT
+NAV_ATTITUDE_TIME
+NAV_CONTINUE_AND_CHANGE_ALT
+NAV_DELAY
+NAV_FENCE_CIRCLE_EXCLUSION
+NAV_FENCE_CIRCLE_INCLUSION
+NAV_FENCE_HOME_CIRCLE_INCLUSION
+NAV_FENCE_POLYGON_VERTEX_EXCLUSION
+NAV_FENCE_POLYGON_VERTEX_INCLUSION
+NAV_FENCE_RETURN_POINT
+NAV_GUIDED_ENABLE
+NAV_LAND
+NAV_LAND_LOCAL
+NAV_LAST
+NAV_LOITER_TIME
+NAV_LOITER_TO_ALT
+NAV_LOITER_TURNS
+NAV_LOITER_UNLIM
+NAV_PATHPLANNING
+NAV_PAYLOAD_PLACE
+NAV_RALLY_POINT
+NAV_RETURN_TO_LAUNCH
+NAV_ROI
+NAV_SCRIPT_TIME
+NAV_SET_YAW_SPEED
+NAV_SPLINE_WAYPOINT
+NAV_TAKEOFF
+NAV_TAKEOFF_LOCAL
+NAV_VTOL_LAND
+NAV_VTOL_TAKEOFF
+NAV_WAYPOINT
+OBLIQUE_SURVEY
+OVERRIDE_GOTO
+PANORAMA_CREATE
+PATHPLANNING
+PAYLOAD_CONTROL
+PAYLOAD_CONTROL_DEPLOY
+PAYLOAD_PLACE
+PAYLOAD_PREPARE_DEPLOY
+POWER_OFF_INITIATED
+PREFLIGHT_CALIBRATION
+PREFLIGHT_REBOOT_SHUTDOWN
+PREFLIGHT_SET_SENSOR_OFFSETS
+PREFLIGHT_STORAGE
+PREFLIGHT_UAVCAN
+PRS_GET_ARM
+PRS_GET_ARM_ALTI
+PRS_GET_BATTERY
+PRS_GET_ERR
+PRS_SET_ARM
+PRS_SET_ARM_ALTI
+PRS_SHUTDOWN
+QSHOT_DO_CONFIGURE
+RALLY_POINT
+REQUEST_AUTOPILOT_CAPABILITIES
+REQUEST_CAMERA_CAPTURE_STATUS
+REQUEST_CAMERA_IMAGE_CAPTURE
+REQUEST_CAMERA_INFORMATION
+REQUEST_CAMERA_SETTINGS
+REQUEST_FLIGHT_INFORMATION
+REQUEST_MESSAGE
+REQUEST_PROTOCOL_VERSION
+REQUEST_STORAGE_INFORMATION
+REQUEST_VIDEO_STREAM_INFORMATION
+REQUEST_VIDEO_STREAM_STATUS
+RESET_CAMERA_SETTINGS
+RESET_MPPT
+RETURN_TO_LAUNCH
+ROI
+RUN_PREARM_CHECKS
+SCRIPTING
+SCRIPT_TIME
+SET_CAMERA_FOCUS
+SET_CAMERA_MODE
+SET_CAMERA_SOURCE
+SET_CAMERA_ZOOM
+SET_EKF_SOURCE_SET
+SET_FACTORY_TEST_MODE
+SET_GUIDED_SUBMODE_CIRCLE
+SET_GUIDED_SUBMODE_STANDARD
+SET_HAGL
+SET_MESSAGE_INTERVAL
+SET_STORAGE_USAGE
+SET_YAW_SPEED
+SOLO_BTN_FLY_CLICK
+SOLO_BTN_FLY_HOLD
+SOLO_BTN_PAUSE_CLICK
+SPATIAL_USER_1
+SPATIAL_USER_2
+SPATIAL_USER_3
+SPATIAL_USER_4
+SPATIAL_USER_5
+SPLINE_WAYPOINT
+START_RX_PAIR
+STORAGE_FORMAT
+STORM32_DO_GIMBAL_MANAGER_CONTROL_PITCHYAW
+STORM32_DO_GIMBAL_MANAGER_SETUP
+TAKEOFF
+TAKEOFF_LOCAL
+UAVCAN_GET_NODE_INFO
+UNKNOWN
+USER_1
+USER_2
+USER_3
+USER_4
+USER_5
+VIDEO_START_CAPTURE
+VIDEO_START_STREAMING
+VIDEO_STOP_CAPTURE
+VIDEO_STOP_STREAMING
+VTOL_LAND
+VTOL_TAKEOFF
+WAYPOINT
+WAYPOINT_USER_1
+WAYPOINT_USER_2
+WAYPOINT_USER_3
+WAYPOINT_USER_4
+WAYPOINT_USER_5""".split()
+
+CMD_EXPLICIT = {
+    'WAYPOINT': '航点',
+    'SPLINE_WAYPOINT': '样条航点',
+    'LOITER_UNLIM': '无限悬停',
+    'LOITER_TURN': '盘旋悬停',
+    'LOITER_TURNS': '盘旋悬停',
+    'LOITER_TIME': '定时悬停',
+    'RETURN_TO_LAUNCH': '返航',
+    'LAND': '降落',
+    'TAKEOFF': '起飞',
+    'CONTINUE_AND_CHANGE_ALT': '继续并改高度',
+    'MISSION_START': '任务开始',
+    'NAV_DELAY': '导航延时',
+    'DELAY': '延时',
+    'DO_JUMP': '跳转航点',
+    'DO_SET_ROI': '设置兴趣点',
+    'DO_CHANGE_SPEED': '改变速度',
+    'DO_SET_HOME': '设置家位置',
+    'DO_SET_SERVO': '设置舵机',
+    'DO_SET_RELAY': '设置继电器',
+    'DO_REPEAT_SERVO': '重复舵机',
+    'DO_REPEAT_RELAY': '重复继电器',
+    'DO_DIGICAM_CONTROL': '相机控制',
+    'DO_CAM_TRIGG_DIST': '定距拍照',
+    'DO_SET_CAM_TRIGG_DIST': '设置定距拍照',
+    'DO_SET_CAM_TRIGG_INTERVAL': '设置定时拍照',
+    'DO_GRIPPER': '夹爪',
+    'DO_GUIDED_LIMITS': '引导限制',
+    'DO_AUTOTUNE_ENABLE': '自动调参使能',
+    'DO_SET_RESUME_REPEAT_DIST': '设置恢复重复距离',
+    'DO_MOUNT_CONTROL': '云台控制',
+    'DO_SET_MODE': '设置模式',
+    'CONDITION_DELAY': '条件延时',
+    'CONDITION_DISTANCE': '条件距离',
+    'CONDITION_CHANGE_ALT': '条件改高度',
+    'CONDITION_YAW': '条件偏航',
+    'DO_LAND_START': '降落起始',
+    'DO_GO_AROUND': '复飞',
+    'DO_AUX_FUNCTION': '辅助功能',
+    'DO_ENGINE_CONTROL': '发动机控制',
+    'DO_PARACHUTE': '开伞',
+    'DO_SPRAYER': '喷洒',
+    'DO_SET_ACTUATOR': '设置作动器',
+    'DO_FENCE_ENABLE': '围栏使能',
+    'DO_RALLY_LAND': '集结点降落',
+    'DO_INVERTED_FLIGHT': '倒飞',
+    'DO_VTOL_TRANSITION': 'VTOL 过渡',
+    'VTOL_TAKEOFF': 'VTOL 起飞',
+    'VTOL_LAND': 'VTOL 降落',
+    'PAYLOAD_PLACE': '投放载荷',
+    'SCRIPT_TIME': '脚本定时',
+    'DO_SEND_SCRIPT_MESSAGE': '发送脚本消息',
+    'IMAGE_START_CAPTURE': '开始图像采集',
+    'IMAGE_STOP_CAPTURE': '停止图像采集',
+    'SET_CAMERA_ZOOM': '设置相机变焦',
+    'SET_CAMERA_FOCUS': '设置相机对焦',
+    'SET_CAMERA_SOURCE': '设置相机源',
+    'VIDEO_START_CAPTURE': '开始录像',
+    'VIDEO_STOP_CAPTURE': '停止录像',
+    'ALTITUDE_WAIT': '等待高度',
+    'DO_RETURN_PATH_START': '开始返航路径',
+    'DO_SET_ROI_LOCATION': '设置兴趣点位置',
+    'DO_SET_ROI_NONE': '清除兴趣点',
+    'DO_SET_ROI_WPNEXT_OFFSET': '设置下一点兴趣点偏移',
+    'DO_SET_ROI_SYSID': '设置兴趣点系统',
+    'DO_SET_MISSION_CURRENT': '设置当前任务项',
+    'DO_SET_REVERSE': '设置倒退',
+    'NAV_WAYPOINT': '航点',
+    'NAV_TAKEOFF': '起飞',
+    'NAV_LAND': '降落',
+    'NAV_LOITER_UNLIM': '无限悬停',
+    'NAV_LOITER_TURNS': '盘旋悬停',
+    'NAV_LOITER_TIME': '定时悬停',
+    'NAV_RETURN_TO_LAUNCH': '返航',
+    'NAV_CONTINUE_AND_CHANGE_ALT': '继续并改高度',
+    'NAV_SPLINE_WAYPOINT': '样条航点',
+    'NAV_PAYLOAD_PLACE': '投放载荷',
+    'NAV_SET_YAW_SPEED': '设置偏航速度',
+    'UNKNOWN': '未知',
+    'DO_SET_PARAMETER': '设置参数',
+    'DO_FLIGHTTERMINATION': '飞行终止',
+    'COMPONENT_ARM_DISARM': '解锁/加锁',
+    'CONFIGURE_ACTUATOR': '配置作动器',
+    'ACTUATOR_TEST': '作动器测试',
+    'DO_SET_STANDARD_MODE': '设置标准模式',
+    'DO_ORBIT': '绕圈飞行',
+    'DO_FOLLOW': '跟随',
+    'DO_FOLLOW_REPOSITION': '跟随重定位',
+    'DO_FIGURE_EIGHT': '八字飞行',
+    'NAV_LOITER_TO_ALT': '定高悬停',
+    'SET_EKF_SOURCE_SET': '设置导航滤波源',
+    'DO_INVERTED_FLIGHT_DIST': '设置倒飞距离',
+}
+
+CMD_WORDS = [
+    ('WAYPOINT', '航点'),
+    ('SPLINE', '样条'),
+    ('LOITER', '悬停'),
+    ('UNLIM', '无限'),
+    ('TURNS', '圈'),
+    ('TURN', '圈'),
+    ('TIME', '时间'),
+    ('RETURN', '返回'),
+    ('LAUNCH', '返航'),
+    ('LAND', '降落'),
+    ('TAKEOFF', '起飞'),
+    ('CONTINUE', '继续'),
+    ('AND', '并'),
+    ('CHANGE', '改变'),
+    ('ALT', '高度'),
+    ('ALTITUDE', '高度'),
+    ('DELAY', '延时'),
+    ('MISSION', '任务'),
+    ('START', '开始'),
+    ('STOP', '停止'),
+    ('NAV', '导航'),
+    ('DO', '执行'),
+    ('SET', '设置'),
+    ('CONDITION', '条件'),
+    ('DISTANCE', '距离'),
+    ('DIST', '距离'),
+    ('YAW', '偏航'),
+    ('JUMP', '跳转'),
+    ('SPEED', '速度'),
+    ('HOME', '家'),
+    ('PARAMETER', '参数'),
+    ('RELAY', '继电器'),
+    ('REPEAT', '重复'),
+    ('SERVO', '舵机'),
+    ('ROI', '兴趣点'),
+    ('LOCATION', '位置'),
+    ('WPNEXT', '下一航点'),
+    ('OFFSET', '偏移'),
+    ('SYSID', '系统'),
+    ('CAM', '相机'),
+    ('TRIGG', '触发'),
+    ('INTERVAL', '间隔'),
+    ('DIGICAM', '相机'),
+    ('CONTROL', '控制'),
+    ('GRIPPER', '夹爪'),
+    ('GUIDED', '引导'),
+    ('LIMITS', '限制'),
+    ('AUTOTUNE', '自动调参'),
+    ('ENABLE', '使能'),
+    ('DISABLE', '禁用'),
+    ('MOUNT', '云台'),
+    ('ACTUATOR', '作动器'),
+    ('FENCE', '围栏'),
+    ('RALLY', '集结'),
+    ('INVERTED', '倒飞'),
+    ('FLIGHT', '飞行'),
+    ('VTOL', 'VTOL'),
+    ('TRANSITION', '过渡'),
+    ('AUX', '辅助'),
+    ('FUNCTION', '功能'),
+    ('ENGINE', '发动机'),
+    ('PARACHUTE', '降落伞'),
+    ('SPRAYER', '喷洒'),
+    ('RESUME', '恢复'),
+    ('GO', '执行'),
+    ('AROUND', '绕飞'),
+    ('PATH', '路径'),
+    ('SEND', '发送'),
+    ('SCRIPT', '脚本'),
+    ('MESSAGE', '消息'),
+    ('IMAGE', '图像'),
+    ('CAPTURE', '采集'),
+    ('VIDEO', '视频'),
+    ('CAMERA', '相机'),
+    ('ZOOM', '变焦'),
+    ('FOCUS', '对焦'),
+    ('SOURCE', '源'),
+    ('WAIT', '等待'),
+    ('PAYLOAD', '载荷'),
+    ('PLACE', '放置'),
+    ('MODE', '模式'),
+    ('ARM', '解锁'),
+    ('DISARM', '加锁'),
+    ('COMPONENT', '组件'),
+    ('BATTERY', '电池'),
+    ('RESET', '复位'),
+    ('TEST', '测试'),
+    ('CONFIGURE', '配置'),
+    ('STORAGE', '存储'),
+    ('DEBUG', '调试'),
+    ('TRACK', '跟踪'),
+    ('POINT', '点'),
+    ('RECTANGLE', '矩形'),
+    ('STREAMING', '推流'),
+    ('STREAM', '流'),
+    ('CURRENT', '当前'),
+    ('REVERSE', '倒退'),
+    ('NONE', '无'),
+    ('LAST', '末尾'),
+    ('GATE', '门'),
+    ('USER', '用户'),
+    ('GET', '获取'),
+    ('NODE', '节点'),
+    ('INFO', '信息'),
+    ('ORBIT', '绕圈'),
+    ('FOLLOW', '跟随'),
+    ('REPOSITION', '重定位'),
+    ('FIGURE', '八字'),
+    ('EIGHT', '飞行'),
+    ('STANDARD', '标准'),
+    ('FLIGHTTERMINATION', '飞行终止'),
+    ('AUTHORIZATION', '授权'),
+    ('REQUEST', '请求'),
+    ('ACCELCAL', '加速度校准'),
+    ('VEHICLE', '飞行器'),
+    ('POS', '位置'),
+    ('FORWARD', '转发'),
+    ('CAN', 'CAN'),
+    ('HIGH', '高'),
+    ('LATENCY', '延迟'),
+    ('PREFLIGHT', '飞行前'),
+    ('REBOOT', '重启'),
+    ('SHUTDOWN', '关机'),
+    ('HOLD', '保持'),
+    ('LOCAL', '本地'),
+    ('GLOBAL', '全局'),
+    ('NEXT', '下一'),
+    ('CALIBRATION', '校准'),
+    ('FACTORY', '工厂'),
+    ('MAG', '磁'),
+    ('CAL', '校准'),
+    ('GIMBAL', '云台'),
+    ('SPATIAL', '空间'),
+    ('CIRCLE', '圆形'),
+    ('INFORMATION', '信息'),
+    ('FIXED', '固定'),
+    ('STATUS', '状态'),
+    ('INCLUSION', '包含'),
+    ('EXCLUSION', '排除'),
+    ('TO', '到'),
+    ('BTN', '按钮'),
+    ('MANAGER', '管理器'),
+    ('ILLUMINATOR', '照明灯'),
+    ('TAG', '标签'),
+    ('PAUSE', '暂停'),
+    ('EXTERNAL', '外部'),
+    ('POSITION', '位置'),
+    ('ESTIMATE', '估计'),
+    ('AXIS', '轴'),
+    ('OFF', '关闭'),
+    ('LOGGING', '日志'),
+    ('POLYGON', '多边形'),
+    ('VERTEX', '顶点'),
+    ('DEPLOY', '投放'),
+    ('UAVCAN', 'CAN总线'),
+    ('SETTINGS', '设置'),
+    ('SUBMODE', '子模式'),
+    ('FLY', '飞行'),
+    ('CLICK', '点击'),
+    ('AIRFRAME', '机架'),
+    ('CONFIGURATION', '配置'),
+    ('TRACKING', '跟踪'),
+    ('TRAP', '陷阱'),
+    ('ACCEPT', '接受'),
+    ('ADSB', '广播监视'),
+    ('OUT', '输出'),
+    ('IDENT', '识别'),
+    ('CANCEL', '取消'),
+    ('PITCHYAW', '俯仰偏航'),
+    ('MASTER', '主控'),
+    ('MOTOR', '电机'),
+    ('QUAT', '四元数'),
+    ('BANNER', '横幅'),
+    ('ORIGIN', '原点'),
+    ('SAFETY', '安全'),
+    ('SWITCH', '开关'),
+    ('STATE', '状态'),
+    ('TRIGGER', '触发'),
+    ('WINCH', '绞车'),
+    ('WIND', '风'),
+    ('FIELD', '现场'),
+    ('FLASH', '刷写'),
+    ('BOOTLOADER', '引导程序'),
+    ('FULL', '完全'),
+    ('HEADING', '航向'),
+    ('ON', '打开'),
+    ('INJECT', '注入'),
+    ('FAILURE', '故障'),
+    ('ARC', '弧线'),
+    ('ATTITUDE', '姿态'),
+    ('PATHPLANNING', '航迹规划'),
+    ('OBLIQUE', '倾斜'),
+    ('SURVEY', '测绘'),
+    ('PANORAMA', '全景'),
+    ('CREATE', '创建'),
+    ('PREPARE', '准备'),
+    ('POWER', '电源'),
+    ('INITIATED', '启动'),
+    ('SENSOR', '传感器'),
+    ('OFFSETS', '偏移'),
+    ('AUTOPILOT', '自驾仪'),
+    ('CAPABILITIES', '能力'),
+    ('PROTOCOL', '协议'),
+    ('VERSION', '版本'),
+    ('RUN', '运行'),
+    ('PREARM', '预解锁'),
+    ('CHECKS', '检查'),
+    ('SCRIPTING', '脚本'),
+    ('EKF', '导航滤波'),
+    ('HAGL', '离地高度'),
+    ('USAGE', '用量'),
+    ('RX', '接收'),
+    ('PAIR', '配对'),
+    ('FORMAT', '格式化'),
+    ('UNKNOWN', '未知'),
+    ('SOLO', '单机'),
+    ('SYS', '系统'),
+    ('CMP', '组件'),
+    ('ID', '标识'),
+    ('LOWEHEISER', '发电机'),
+    ('PRS', '载荷释放'),
+    ('ERR', '错误'),
+    ('ALTI', '高度'),
+    ('QSHOT', '快门'),
+    ('STORM32', '三轴云台'),
+    ('SETUP', '设置'),
+    ('OVERRIDE', '接管'),
+    ('GOTO', '前往'),
+]
+
+def cmd_zh(name):
+    if name in CMD_EXPLICIT:
+        return CMD_EXPLICIT[name]
+    parts = name.split('_')
+    out = []
+    for t in parts:
+        hit = None
+        for en, zh in CMD_WORDS:
+            if en == t:
+                hit = zh
+                break
+        out.append(hit if hit else t)
+    return ''.join(out)
+
 def collect_fields():
     s = open(SRC, encoding='utf-8-sig').read()
     pat = re.compile(r'public\s+(?:new\s+)?'
@@ -255,10 +849,11 @@ def emit():
     for f, zh in pairs:
         lines.append('            {"%s", "%s"},' % (f, zh.replace('"', '\\"')))
     dict_body = '\n'.join(lines)
-    cs = CS_HEAD.replace('@@DICT@@', dict_body) + CS_TAIL
+    cmd_lines = '\n'.join('            {"%s", "%s"},' % (n, cmd_zh(n)) for n in CMD_NAMES)
+    cs = CS_HEAD.replace('@@DICT@@', dict_body).replace('@@CMD@@', cmd_lines) + CS_TAIL
     with open(OUT, 'w', encoding='utf-8', newline='') as fp:
         fp.write(cs.replace('\r\n', '\n'))
-    print('字段数', len(pairs), '输出', OUT, os.path.getsize(OUT), '字节')
+    print('字段数', len(pairs), '命令数', len(CMD_NAMES), '输出', OUT, os.path.getsize(OUT), '字节')
     print('抽样:')
     for f in ['alt', 'gpsyaw', 'ch3percent', 'esc5_volt', 'efi_rpm', 'timeInAirMinSec',
               'wpno', 'pidi', 'satcount2', 'customfield7', 'xpdr_nic', 'battery_voltage9']:
@@ -296,68 +891,7 @@ namespace ZhDisplayCn
         // == "TAKEOFF" 等），改值会让任务写入与列头全部失效（见项目翻译铁律）。
         static readonly Dictionary<string, string> CmdZh = new Dictionary<string, string>
         {
-            {"WAYPOINT", "航点"},
-            {"SPLINE_WAYPOINT", "样条航点"},
-            {"LOITER_UNLIM", "无限悬停"},
-            {"LOITER_TURN", "盘旋悬停"},
-            {"LOITER_TIME", "定时悬停"},
-            {"RETURN_TO_LAUNCH", "返航"},
-            {"LAND", "降落"},
-            {"TAKEOFF", "起飞"},
-            {"CONTINUE_AND_CHANGE_ALT", "继续并改高度"},
-            {"MISSION_START", "任务开始"},
-            {"NAV_DELAY", "导航延时"},
-            {"DO_JUMP", "跳转航点"},
-            {"DO_SET_ROI", "设置兴趣点"},
-            {"DO_CHANGE_SPEED", "改变速度"},
-            {"DO_SET_HOME", "设置家位置"},
-            {"DO_SET_SERVO", "设置舵机"},
-            {"DO_SET_RELAY", "设置继电器"},
-            {"DO_REPEAT_SERVO", "重复舵机"},
-            {"DO_REPEAT_RELAY", "重复继电器"},
-            {"DO_DIGICAM_CONTROL", "相机控制"},
-            {"DO_CAM_TRIGG_DIST", "定距拍照"},
-            {"DO_SET_CAM_TRIGG_DIST", "设置定距拍照"},
-            {"DO_SET_CAM_TRIGG_INTERVAL", "设置定时拍照"},
-            {"DO_GRIPPER", "夹爪"},
-            {"DO_GUIDED_LIMITS", "引导限制"},
-            {"DO_AUTOTUNE_ENABLE", "自动调参使能"},
-            {"DO_SET_RESUME_REPEAT_DIST", "设置恢复重复距离"},
-            {"DO_MOUNT_CONTROL", "云台控制"},
-            {"DO_SET_MODE", "设置模式"},
-            {"CONDITION_DELAY", "条件延时"},
-            {"CONDITION_DISTANCE", "条件距离"},
-            {"CONDITION_CHANGE_ALT", "条件改高度"},
-            {"CONDITION_YAW", "条件偏航"},
-            {"DO_LAND_START", "降落起始"},
-            {"DO_GO_AROUND", "复飞"},
-            {"DO_AUX_FUNCTION", "辅助功能"},
-            {"DO_ENGINE_CONTROL", "发动机控制"},
-            {"DO_PARACHUTE", "开伞"},
-            {"DO_SPRAYER", "喷洒"},
-            {"DO_SET_ACTUATOR", "设置作动器"},
-            {"DO_FENCE_ENABLE", "围栏使能"},
-            {"DO_RALLY_LAND", "集结点降落"},
-            {"DO_INVERTED_FLIGHT", "倒飞"},
-            {"DO_VTOL_TRANSITION", "VTOL 过渡"},
-            {"NAV_WAYPOINT", "航点"},
-            {"NAV_TAKEOFF", "起飞"},
-            {"NAV_LAND", "降落"},
-            {"NAV_LOITER_UNLIM", "无限悬停"},
-            {"NAV_LOITER_TURNS", "盘旋悬停"},
-            {"NAV_LOITER_TIME", "定时悬停"},
-            {"NAV_RETURN_TO_LAUNCH", "返航"},
-            {"NAV_CONTINUE_AND_CHANGE_ALT", "继续并改高度"},
-            {"NAV_SPLINE_WAYPOINT", "样条航点"},
-            {"NAV_PAYLOAD_PLACE", "投放载荷"},
-            {"NAV_SET_YAW_SPEED", "设置偏航速度"},
-            {"UNKNOWN", "未知"},
-            {"DO_SET_ROI_LOCATION", "设置兴趣点位置"},
-            {"DO_SET_ROI_WPNEXT_OFFSET", "设置下一点兴趣点偏移"},
-            {"DO_SET_ROI_SYSID", "设置兴趣点系统"},
-            {"DO_SET_MISSION_CURRENT", "设置当前任务项"},
-            {"DO_SET_REVERSE", "设置倒退"},
-            {"DO_SET_ROI_NONE", "清除兴趣点"},
+@@CMD@@
         };
 
         // WM_SETREDRAW：批量改几百个控件时禁止重绘，改完一次性 Update，避免打开窗口卡两秒/白条
@@ -655,6 +1189,7 @@ namespace ZhDisplayCn
                 DataGridView dgv = FindByName(mf, "Commands") as DataGridView;
                 if (dgv == null) return;
                 dgv.EditingControlShowing += OnEditingControlShowing;
+                dgv.CellToolTipTextNeeded += OnCmdTooltip;
                 plannerHooked = true;
             }
             catch { }
@@ -681,7 +1216,43 @@ namespace ZhDisplayCn
                 cb.DrawMode = DrawMode.OwnerDrawFixed;
                 cb.DrawItem -= OnDrawCmd;
                 cb.DrawItem += OnDrawCmd;
-                cb.DropDownWidth = 280;
+                // 自适应下拉宽度：字符估宽让「原名（中文）」全文显示，不用 GDI 逐项测量
+                int ch = (int)(cb.Font.Size * 1.5f + 0.5f);
+                if (ch < 12) ch = 12;
+                int ca = (int)(ch * 0.55f);
+                int mw = 0;
+                foreach (object it in cb.Items)
+                {
+                    string n = it == null ? "" : it.ToString();
+                    string z;
+                    if (!CmdZh.TryGetValue(n, out z)) z = "";
+                    string t = z.Length > 0 ? n + "（" + z + "）" : n;
+                    int w = 26;
+                    for (int i = 0; i < t.Length; i++) w += (t[i] > 0x2E80) ? ch : ca;
+                    if (w > mw) mw = w;
+                }
+                if (mw < 280) mw = 280;
+                if (mw > 620) mw = 620;
+                cb.DropDownWidth = mw;
+            }
+            catch { }
+        }
+
+        // 鼠标放到 Cmd 单元格时显示全文（用户建议的悬停提示）
+        void OnCmdTooltip(object sender, DataGridViewCellToolTipTextNeededEventArgs e)
+        {
+            try
+            {
+                if (e.RowIndex < 0 || e.ColumnIndex < 0) return;
+                DataGridView dgv = sender as DataGridView;
+                if (dgv == null) return;
+                if (e.ColumnIndex != 0 && dgv.Columns[e.ColumnIndex].Name != "Command") return;
+                object v = dgv.Rows[e.RowIndex].Cells[e.ColumnIndex].Value;
+                if (v == null) return;
+                string n = v.ToString();
+                string z;
+                if (!CmdZh.TryGetValue(n, out z)) z = "";
+                e.ToolTipText = z.Length > 0 ? n + "（" + z + "）" : n;
             }
             catch { }
         }

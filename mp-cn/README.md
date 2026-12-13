@@ -10,7 +10,7 @@
 | `zh-brand.cs` | 窗口标题追加「- MP中文调参版（亿展刘工）」、隐藏帮助页更新按钮 |
 | `zh-menu-cn.cs` | 飞行数据/飞行计划页地图右键菜单汉化（英文原文精确替换） |
 | `zh-quickview-rf.cs` | 快速栏测距仪 `RangeFinderN (cm)` → 「测距仪N (m)」，显示层厘米÷米换算 |
-| **`zh-display-cn.cs`（v1.0）** | **快速栏英文项全汉化 + Display This 选择窗「中文名（原名）」** |
+| **`zh-display-cn.cs`（v1.0）** | **快速栏英文项全汉化 + Display This 选择窗「原名（中文名）」+ 航点命令下拉括号中文** |
 
 ## zh-display-cn.cs v1.0
 
@@ -52,9 +52,9 @@
 - **指定改名**：用户 2026-12-13 要求 `ch3percent` → 「油门」、`wpno` → 「目标航点」、
   `wp_dist` → 「目标距离」。这三项官方 zh-Hans 已译中文，普通跳过逻辑碰不到，
   故加 `ForceZh` 集合强制覆盖（仍保留原单位后缀，赋值前比对避免闪烁）。
-- `loopratehz = 4`（选择窗是模态对话框，打开后要尽快补译）；只做文本替换，
+- `loopratehz = 1` 且挂上事件后 Loop 完全空转；只做文本替换，
   **不碰 `DataBindings` 的数值换算**，避免历史上「除 100 误伤全栏」的 bug。
-- 保留通用缩写 `GPS` / `QNH` 等不强行翻译。
+- 保留 `GPS` 等通用缩写不强行翻译，`QNH` 按行业名译「修正海压」。
 
 ## 航点命令下拉（飞行计划页 Cmd 列）
 
@@ -65,9 +65,21 @@
 （`getCmdID(...)`、`ChangeColumnHeader(...)`、`== "TAKEOFF"` / `"LAND"` / `"DO_DIGICAM_CONTROL"` / `"UNKNOWN"`），
 把项文本改成中文会让任务写入、列头、起飞/降落判断全部失效（同项目「翻译铁律」）。
 因此实现为：`HookPlanner()` 找 `Commands` DataGridView 挂 `EditingControlShowing`，
-识别命令列（Items 含 `WAYPOINT`）后设 `DrawMode.OwnerDrawFixed` + `DropDownWidth=280`，
-在 `DrawItem` 里用 `CmdZh`（62 条 MAV_CMD 名 → 中文）绘制 `原名（中文）`，
-`e.DrawBackground()` 保持主题原配色。单元格值、下拉项、写入任务的命令名全部保持英文。
+识别命令列（Items 含 `WAYPOINT`）后设 `DrawMode.OwnerDrawFixed`，
+在 `DrawItem` 里用 `CmdZh` 绘制 `原名（中文）`，`e.DrawBackground()` 保持主题原配色。
+单元格值、下拉项、写入任务的命令名全部保持英文。
+
+**`CmdZh` 共 251 条**（`gen_display_dict.py` 生成，显式表 + 词表规则化，零重复键、零英文残留）：
+键集合取「**本机 `MAVLink.dll` 的 `MAV_CMD` 枚举字段（206 项，用 `dnfile` 读 .NET 元数据精确提取）
+∪ mavlink `common.xml`/`ardupilotmega.xml` 全量 entry ∪ 旧版字典键**」的并集 ——
+不能只按 master 版 XML 猜名字，本机枚举里有一批 `FENCE_*` / `STORM32_*` / `PRS_*` 等旧名，
+漏掉就会「翻译不全」。除 `VTOL` / `CAN` / `UAVCAN` / `GPS` 等专业缩写外全部有可读中文。
+
+**解决显示不全（2026-12-13 反馈）**：
+① `DropDownWidth` 按 `原名（中文）` 字符估宽自适应（中文 1×字高、英数 0.55×，+26 给勾选区），
+夹在 280~620px，覆盖最长项 `STORM32_DO_GIMBAL_MANAGER_CONTROL_PITCHYAW（…）`；
+② 挂 `DataGridView.CellToolTipTextNeeded`，**鼠标放到 Cmd 单元格上显示 `原名（中文）` 全文**。
+估宽是纯算术循环（约 1 万次），不用 `TextRenderer.MeasureText`，不影响打开页面速度。
 
 飞行计划页懒加载：`mf.ControlAdded` 事件触发挂钩 + 1Hz Loop 只在未挂上时轻试一次，挂上后空转。
 
@@ -76,7 +88,7 @@
 对话里直接点 **`一键部署zh-display插件.bat`** 文件卡片 → UAC 点「是」。
 bat 自提权、只拷 `zh-display-cn.cs` 一个文件、打印源/目标字节数、10 秒倒计时自动重启 MP。
 
-1. 核对打印的 **目标 42,499 字节** 与源码一致（不一致说明没拷成功）。
+1. 核对打印的 **目标 54,988 字节** 与源码一致（不一致说明没拷成功）。
 2. 完全退出 Mission Planner 再启动（插件只在启动时编译，热替换不生效）。
 3. 验证：飞行数据页「快速」栏无英文项；双击任一快速栏项，Display This 里显示
    「原字段名（中文名）」且各列不重叠，勾选后快速栏数值仍正常（不能被除 100 或错位）。

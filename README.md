@@ -150,6 +150,7 @@ C:\Program Files (x86)\Mission Planner\plugins\
 
 | 日期 | 项目 | 版本 | 说明 |
 |---|---|---|---|
+| 2026-12-13 | MP 中文化 | v1.2 | 修航点命令「翻译不全、显示不全」：CmdZh 扩到 251 条（本机 MAVLink.dll 枚举 + XML 并集）、下拉宽度自适应 280~620、单元格悬停显示全文；54,988 字节 |
 | 2026-12-13 | MP 中文化 | v1.2 | 航点命令下拉加「原名（中文）」：OwnerDraw 自绘 62 条 MAV_CMD，只改绘制不改值；42,499 字节 |
 | 2026-12-13 | MP 中文化 | v1.2 | 修 Display This 打开卡两秒/白条：WM_SETREDRAW 禁止重绘 + 一次性 Bounds 赋值 + Update；36,459 字节 |
 | 2026-12-13 | MP 中文化 | v1.2 | 改事件驱动零轮询：VisibleChanged/ControlAdded/SelectedIndexChanged/Deactivate 即时翻译，Loop 空转；35,707 字节 |
