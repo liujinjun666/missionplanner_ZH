@@ -1263,45 +1263,49 @@ namespace ZhOutput
 
         // 多旋翼：照 MP 机架类型页构型图原图 —— 蓝色实心机臂 + 亮蓝点描边 + 绿色中心块 +
         // 绿/蓝虚线旋向圈 + 黄色同心桨叶弧；电机上只额外叠加螺旋桨旋转动画（DrawMotor）
+        // 多旋翼：严格照 MP「机架类型」页构型图原图 —— 绿色五边形中心块（亮蓝点描边）、
+        // 绿色细机臂连到电机圆心、绿(CW)/蓝(CCW) 点状虚线圆 + 中心绿点；无黄弧、无文字
         void DrawCopterFrame(Graphics g, float cx, float cy, float R)
         {
             float r = R * 0.150f;
-            using (Pen edge = new Pen(C_BODY_EDGE, 1.6f))
-            using (Pen thick = new Pen(C_BODY, R * 0.115f))
+            using (Pen arm = new Pen(C_HUB, 2.2f))
+            using (Pen edge = new Pen(C_BODY_EDGE, 1.4f))
             {
                 edge.DashStyle = DashStyle.Dot;
-                thick.StartCap = LineCap.Round;
-                thick.EndCap = LineCap.Round;
+                // 1) 绿色细机臂：中心块 -> 电机圆心（先画，根部被中心块覆盖）
                 for (int i = 0; i < nodes.Count; i++)
                 {
                     Node n = nodes[i];
                     if (n.Kind != 0) continue;
                     float x = cx + n.X * R * 0.86f, y = cy + n.Y * R * 0.86f;
-                    g.DrawLine(thick, cx, cy, x, y);
-                    g.DrawLine(edge, cx, cy, x, y);
+                    g.DrawLine(arm, cx, cy, x, y);
                 }
+                // 2) 中心绿色五边形（尖朝上，机头方向）+ 亮蓝点描边
                 float s = R * 0.13f;
-                using (SolidBrush hub = new SolidBrush(C_HUB))
-                    g.FillRectangle(hub, cx - s * 0.5f, cy - s * 0.5f, s, s);
-                g.DrawRectangle(edge, cx - s * 0.5f, cy - s * 0.5f, s, s);
+                PointF[] hub = {
+                    new PointF(cx, cy - s * 0.85f),
+                    new PointF(cx + s * 0.50f, cy - s * 0.35f),
+                    new PointF(cx + s * 0.50f, cy + s * 0.55f),
+                    new PointF(cx - s * 0.50f, cy + s * 0.55f),
+                    new PointF(cx - s * 0.50f, cy - s * 0.35f) };
+                using (SolidBrush hb = new SolidBrush(C_HUB))
+                    g.FillPolygon(hb, hub);
+                g.DrawPolygon(edge, hub);
+                // 3) 电机：旋向点状虚线圆 + 中心绿色小圆（亮蓝点边）
                 for (int i = 0; i < nodes.Count; i++)
                 {
                     Node n = nodes[i];
                     if (n.Kind != 0) continue;
                     float x = cx + n.X * R * 0.86f, y = cy + n.Y * R * 0.86f;
-                    Color dirC = n.Dir > 0 ? C_CW : (n.Dir < 0 ? C_CCW : C_NYT);
-                    using (Pen dp = new Pen(dirC, 2.6f))
+                    Color dc = n.Dir > 0 ? C_HUB : (n.Dir < 0 ? C_CCW : C_NYT);
+                    using (Pen dp = new Pen(dc, 2.6f))
                     {
-                        dp.DashStyle = DashStyle.Dash;
+                        dp.DashStyle = DashStyle.Dot;
                         g.DrawEllipse(dp, x - r, y - r, r * 2f, r * 2f);
                     }
-                    using (Pen yp = new Pen(C_PROP, 2.2f))
-                    {
-                        g.DrawArc(yp, x - r * 0.72f, y - r * 0.72f, r * 1.44f, r * 1.44f, 25f, 130f);
-                        g.DrawArc(yp, x - r * 0.72f, y - r * 0.72f, r * 1.44f, r * 1.44f, 205f, 130f);
-                    }
-                    using (SolidBrush dot = new SolidBrush(C_BODY_EDGE))
-                        g.FillEllipse(dot, x - r * 0.10f, y - r * 0.10f, r * 0.20f, r * 0.20f);
+                    using (SolidBrush hb = new SolidBrush(C_HUB))
+                        g.FillEllipse(hb, x - r * 0.20f, y - r * 0.20f, r * 0.40f, r * 0.40f);
+                    g.DrawEllipse(edge, x - r * 0.20f, y - r * 0.20f, r * 0.40f, r * 0.40f);
                 }
             }
         }
@@ -1418,10 +1422,9 @@ namespace ZhOutput
             Color dirC = n.Dir > 0 ? C_CW : (n.Dir < 0 ? C_CCW : C_NYT);
             bool alive = armed && pwm > 0f;
             float ang = (spin[n.Ch] * (n.Dir >= 0 ? 1f : -1f) * 57.3f + n.Num * 40f) % 360f;
-            // 只在构型图原图的电机上叠加螺旋桨旋转动画（CCW 蓝 / CW 绿 / NYT 紫）
+            // 原图上唯一的新增元素：电机螺旋桨旋转动画（CCW 蓝 / CW 绿 / NYT 紫）
             DrawBlade(g, x, y, r, ang,
                 Color.FromArgb(alive ? 220 : 60, dirC.R, dirC.G, dirC.B));
-            Text(g, n.Num.ToString(), FONT_TINY, MP_BTN_TEXT, x, y - 6f, true);
             string s = "CH" + n.Ch + (n.Layer == 1 ? "下 " : " ")
                 + (alive ? ((int)pwm + "·" + pct.ToString("0") + "%") : "—");
             NodeText(g, x, y, r, cy, s, alive ? MP_BTN_TOP : themeSub);
