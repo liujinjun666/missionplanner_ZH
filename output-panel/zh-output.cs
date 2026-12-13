@@ -55,6 +55,11 @@ namespace ZhOutput
         static readonly Color C_NYT = Color.FromArgb(96, 80, 127);     // 官网 NYT 紫
         static readonly Color C_ARM = Color.FromArgb(96, 80, 127);     // 机臂
         static readonly Color C_SERVO = Color.FromArgb(224, 176, 92);  // 舵面/油门节点
+        // 参考 MP「机架类型」页构型图：蓝色实心剪影 + 亮蓝点描边 + 绿色中心块 + 黄色桨叶弧
+        static readonly Color C_BODY = Color.FromArgb(28, 126, 205);
+        static readonly Color C_BODY_EDGE = Color.FromArgb(96, 192, 255);
+        static readonly Color C_HUB = Color.FromArgb(150, 194, 35);
+        static readonly Color C_PROP = Color.FromArgb(240, 214, 90);
 
         static readonly Font FONT_TITLE = new Font("微软雅黑", 10f, FontStyle.Bold);
         static readonly Font FONT_BTN = new Font("微软雅黑", 9f);
@@ -1045,28 +1050,14 @@ namespace ZhOutput
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
             int w = sz.Width, h = sz.Height;
             if (w < 100 || h < 100) return;
-            float R = Math.Min(w * 0.46f, h * 0.40f);
+            float R = Math.Min(w * 0.42f, h * 0.38f);
             float cx = w / 2f, cy = h / 2f - 4f;
-            Color faint = Color.FromArgb(52, themeFore.R, themeFore.G, themeFore.B);
-            Color mid = Color.FromArgb(110, themeFore.R, themeFore.G, themeFore.B);
 
-            // 参考十字 + 机头
-            using (Pen p = new Pen(faint, 1f))
-            {
-                g.DrawLine(p, cx, 10, cx, h - 10);
-                g.DrawLine(p, 10, cy, w - 10, cy);
-                g.DrawEllipse(p, cx - R, cy - R, R * 2, R * 2);
-            }
-            using (SolidBrush br = new SolidBrush(mid))
-                g.FillPolygon(br, new PointF[] {
-                    new PointF(cx, 8), new PointF(cx - 6, 20), new PointF(cx + 6, 20) });
-            Text(g, "前 / FRONT", FONT_TINY, themeSub, 12, 10, false);
+            // 构型图：蓝色实心剪影 + 绿色中心块（参考 MP 机架类型页图标）
+            if (isPlaneLike) DrawPlaneOutline(g, cx, cy, R, Color.Empty, Color.Empty);
+            else DrawCopterBody(g, cx, cy, R, Color.Empty);
 
-            // 机身轮廓
-            if (isPlaneLike) DrawPlaneOutline(g, cx, cy, R, faint, mid);
-            else DrawCopterBody(g, cx, cy, R, faint);
-
-            // 机臂只有纯多旋翼才画：复合翼的升力电机已在机翼上，画粗线会与机身交叉
+            // 机臂：细亮蓝线，只有纯多旋翼画（复合翼升力电机在机翼上，不拉中心对角线）
             if (isCopter)
             {
                 for (int i = 0; i < nodes.Count; i++)
@@ -1074,12 +1065,12 @@ namespace ZhOutput
                     Node n = nodes[i];
                     if (n.Kind != 0) continue;
                     float x = cx + n.X * R, y = cy + n.Y * R;
-                    using (Pen p = new Pen(C_ARM, 6f))
+                    using (Pen p = new Pen(C_BODY_EDGE, 3f))
                         g.DrawLine(p, cx, cy, x, y);
                 }
             }
 
-            // 节点
+            // 节点：旋向虚线弧 / 舵面 / 油门 + 朝外的一行输出量标签
             for (int i = 0; i < nodes.Count; i++)
             {
                 Node n = nodes[i];
@@ -1088,50 +1079,30 @@ namespace ZhOutput
                 float x = cx + n.X * R, y = cy + n.Y * R;
                 if (n.Kind == 0)
                 {
-                    if (n.Layer == 1) { x += R * 0.11f; y += R * 0.11f; }
-                    DrawMotor(g, x, y, R * 0.155f, cy, n, pwm, pct);
+                    if (n.Layer == 1) { x += R * 0.10f; y += R * 0.10f; }
+                    DrawMotor(g, x, y, R * 0.150f, cy, n, pwm, pct);
                 }
-                else if (n.Kind == 1) DrawServo(g, x, y, R * 0.10f, cy, n, pwm, pct);
-                else DrawThrottle(g, x, y, R * 0.11f, cy, n, pwm, pct);
+                else if (n.Kind == 1) DrawServo(g, x, y, R * 0.085f, cy, n, pwm, pct);
+                else DrawThrottle(g, x, y, R * 0.095f, cy, n, pwm, pct);
             }
-
-            // 图例：只留一行，说明文字放面板底部，避免与节点标签叠
-            float ly = h - 18f;
-            Legend(g, 12, ly, C_CW, "CW 顺时针");
-            Legend(g, 116, ly, C_CCW, "CCW 逆时针");
-            Legend(g, 226, ly, C_NYT, "NYT 无偏航");
-            Legend(g, 340, ly, C_SERVO, "舵面 / 油门");
         }
 
-        void Legend(Graphics g, float x, float y, Color c, string s)
-        {
-            using (SolidBrush br = new SolidBrush(c)) g.FillEllipse(br, x, y + 2, 10, 10);
-            Text(g, s, FONT_TINY, themeSub, x + 15, y, false);
-        }
-
-        // 标签朝远离画布中心的方向摆放，避免全部挤在中轴
-        void NodeText(Graphics g, float x, float y, float r, float cy, string l1, string l2, Color c2)
+        void NodeText(Graphics g, float x, float y, float r, float cy, string s, Color c)
         {
             bool up = y < cy;
-            float ty = up ? y - r - 30f : y + r + 2f;
-            Text(g, l1, FONT_TINY, themeFore, x, ty, true);
-            Text(g, l2, FONT_TINY, c2, x, ty + 14f, true);
+            float ty = up ? y - r - 18f : y + r + 3f;
+            Text(g, s, FONT_TINY, c, x, ty, true);
         }
 
         void DrawCopterBody(Graphics g, float cx, float cy, float R, Color faint)
         {
-            float s = R * 0.22f;
-            Color fill = Color.FromArgb(46, themeFore.R, themeFore.G, themeFore.B);
-            using (SolidBrush br = new SolidBrush(fill))
-            using (Pen p = new Pen(C_ARM, 2f))
-            {
-                g.FillEllipse(br, cx - s * 0.75f, cy - s, s * 1.5f, s * 2f);
-                g.DrawEllipse(p, cx - s * 0.75f, cy - s, s * 1.5f, s * 2f);
+            float s = R * 0.14f;
+            using (SolidBrush br = new SolidBrush(C_HUB))
+                g.FillRectangle(br, cx - s, cy - s, s * 2f, s * 2f);
+            using (SolidBrush br = new SolidBrush(C_BODY_EDGE))
                 g.FillPolygon(br, new PointF[] {
-                    new PointF(cx, cy - s * 1.65f), new PointF(cx - s * 0.5f, cy - s * 0.7f),
-                    new PointF(cx + s * 0.5f, cy - s * 0.7f) });
-            }
-            Text(g, "FC", FONT_TINY, themeSub, cx, cy - 6, true);
+                    new PointF(cx, cy - s * 2.4f), new PointF(cx - s * 0.55f, cy - s * 1.1f),
+                    new PointF(cx + s * 0.55f, cy - s * 1.1f) });
         }
 
         void DrawPlaneOutline(Graphics g, float cx, float cy, float R, Color faint, Color mid)
@@ -1142,10 +1113,10 @@ namespace ZhOutput
                 if (func[i] == 77 || func[i] == 78) flyingWing = true;
                 if (func[i] == 79 || func[i] == 80) vtail = true;
             }
-            Color fill = Color.FromArgb(24, themeFore.R, themeFore.G, themeFore.B);
-            using (SolidBrush br = new SolidBrush(fill))
-            using (Pen p = new Pen(Color.FromArgb(120, themeFore.R, themeFore.G, themeFore.B), 1.5f))
+            using (SolidBrush br = new SolidBrush(C_BODY))
+            using (Pen p = new Pen(C_BODY_EDGE, 1.6f))
             {
+                p.DashStyle = DashStyle.Dot;          // 参考图的点状亮蓝描边
                 PointF[] body = {
                     new PointF(cx, cy - R * 1.02f), new PointF(cx + R * 0.10f, cy - R * 0.72f),
                     new PointF(cx + R * 0.12f, cy + R * 0.52f), new PointF(cx, cy + R * 0.86f),
@@ -1188,6 +1159,9 @@ namespace ZhOutput
                         g.DrawLine(p, cx, cy + R * 0.42f, cx, cy + R * 0.94f);
                     }
                 }
+                float s = R * 0.085f;
+                using (SolidBrush hb = new SolidBrush(C_HUB))
+                    g.FillRectangle(hb, cx - s, cy - s, s * 2f, s * 2f);
             }
         }
 
@@ -1195,38 +1169,29 @@ namespace ZhOutput
         {
             Color dirC = n.Dir > 0 ? C_CW : (n.Dir < 0 ? C_CCW : C_NYT);
             bool alive = pwm > 0f;
-            Color fill = alive ? Mix(MP_FIELD, MP_BTN_TOP, pct / 100f) : MP_FIELD;
-            // 旋向虚线弧
-            using (Pen p = new Pen(dirC, 2.5f))
-                g.DrawEllipse(p, x - r, y - r, r * 2, r * 2);
-            using (SolidBrush br = new SolidBrush(Color.FromArgb(38, dirC.R, dirC.G, dirC.B)))
-                g.FillEllipse(br, x - r * 0.92f, y - r * 0.92f, r * 1.84f, r * 1.84f);
-            using (SolidBrush br = new SolidBrush(fill))
-                g.FillEllipse(br, x - r * 0.66f, y - r * 0.66f, r * 1.32f, r * 1.32f);
-
-            // 运转动图：桨叶按输出量旋转
-            float ang = spin[n.Ch] * (n.Dir >= 0 ? 1f : -1f) + n.Num * 0.7f;
-            if (r > 0f)
+            // 蓝底电机圆 + 绿/蓝虚线旋向弧（参考构型图）
+            using (SolidBrush br = new SolidBrush(Color.FromArgb(46, C_BODY.R, C_BODY.G, C_BODY.B)))
+                g.FillEllipse(br, x - r, y - r, r * 2f, r * 2f);
+            float start = n.Dir > 0 ? 25f : 155f;
+            using (Pen p = new Pen(dirC, 2.8f))
             {
-                System.Drawing.Drawing2D.GraphicsState st = g.Save();
-                g.TranslateTransform(x, y);
-                g.RotateTransform(ang * 180f / (float)Math.PI);
-                for (int k = 0; k < 3; k++)
-                {
-                    g.RotateTransform(120f);
-                    using (SolidBrush br = new SolidBrush(Color.FromArgb(alive ? 190 : 60,
-                        dirC.R, dirC.G, dirC.B)))
-                        g.FillEllipse(br, -r * 0.10f, -r * 0.92f, r * 0.20f, r * 0.86f);
-                }
-                g.Restore(st);
+                p.DashStyle = DashStyle.Dash;
+                g.DrawArc(p, x - r, y - r, r * 2f, r * 2f, start, 300f);
             }
-            using (SolidBrush br = new SolidBrush(themeBg))
-                g.FillEllipse(br, x - r * 0.22f, y - r * 0.22f, r * 0.44f, r * 0.44f);
-            Text(g, n.Num.ToString(), FONT_NODE, alive ? MP_BTN_TEXT : themeSub, x, y - 8, true);
-
-            string l1 = "CH" + n.Ch + (n.Layer == 1 ? " 下" : "");
-            string l2 = alive ? ((int)pwm + " / " + pct.ToString("0") + "%") : "—";
-            NodeText(g, x, y, r, cy, l1, l2, alive ? MP_BTN_TOP : themeSub);
+            // 运转动图：黄色旋转弧随输出量转动（参考图的桨叶同心弧）
+            float ang = (spin[n.Ch] * (n.Dir >= 0 ? 1f : -1f) * 57.3f + n.Num * 40f) % 360f;
+            using (Pen p2 = new Pen(Color.FromArgb(alive ? 220 : 55, C_PROP.R, C_PROP.G, C_PROP.B), 3.2f))
+            {
+                g.DrawArc(p2, x - r * 0.66f, y - r * 0.66f, r * 1.32f, r * 1.32f, ang, 95f);
+                g.DrawArc(p2, x - r * 0.66f, y - r * 0.66f, r * 1.32f, r * 1.32f, (ang + 180f) % 360f, 95f);
+            }
+            // 中心绿块 + 官网电机编号
+            using (SolidBrush br = new SolidBrush(C_HUB))
+                g.FillEllipse(br, x - r * 0.20f, y - r * 0.20f, r * 0.40f, r * 0.40f);
+            Text(g, n.Num.ToString(), FONT_TINY, MP_BTN_TEXT, x, y - 6f, true);
+            string s = "CH" + n.Ch + (n.Layer == 1 ? "下 " : " ")
+                + (alive ? ((int)pwm + "·" + pct.ToString("0") + "%") : "—");
+            NodeText(g, x, y, r, cy, s, alive ? MP_BTN_TOP : themeSub);
         }
 
         void DrawServo(Graphics g, float x, float y, float r, float cy, Node n, float pwm, float pct)
@@ -1240,41 +1205,34 @@ namespace ZhOutput
                 if (def < -1f) def = -1f; if (def > 1f) def = 1f;
                 if (!animPaused) def += (float)Math.Sin(anim + n.Ch) * 0.04f;
             }
-            Color c = alive ? Mix(MP_FIELD, C_SERVO, pct / 100f) : MP_FIELD;
-            using (SolidBrush br = new SolidBrush(Color.FromArgb(40, c.R, c.G, c.B)))
-                g.FillEllipse(br, x - r, y - r, r * 2, r * 2);
-            using (Pen p = new Pen(C_SERVO, 2f)) g.DrawEllipse(p, x - r, y - r, r * 2, r * 2);
-
+            using (SolidBrush br = new SolidBrush(Color.FromArgb(alive ? 230 : 90, C_SERVO.R, C_SERVO.G, C_SERVO.B)))
+                g.FillEllipse(br, x - r * 0.55f, y - r * 0.55f, r * 1.1f, r * 1.1f);
             // 舵面绕铰链摆动
             System.Drawing.Drawing2D.GraphicsState st = g.Save();
             g.TranslateTransform(x, y);
-            g.RotateTransform(def * 28f);
+            g.RotateTransform(def * 30f);
             using (SolidBrush br = new SolidBrush(alive ? C_SERVO : Color.FromArgb(110, themeFore.R, themeFore.G, themeFore.B)))
-                g.FillRectangle(br, -r * 1.5f, -r * 0.22f, r * 3f, r * 0.44f);
+                g.FillRectangle(br, -r * 1.6f, -r * 0.18f, r * 3.2f, r * 0.36f);
             g.Restore(st);
-            using (SolidBrush br = new SolidBrush(themeBg))
-                g.FillEllipse(br, x - 3, y - 3, 6, 6);
-
-            string l1 = "CH" + n.Ch + " " + n.Label;
-            string l2 = alive ? ((int)pwm + " / " + pct.ToString("0") + "%") : "—";
-            NodeText(g, x, y, r, cy, l1, l2, alive ? MP_BTN_TOP : themeSub);
+            string s = "CH" + n.Ch + " " + n.Label + " "
+                + (alive ? ((int)pwm + "·" + pct.ToString("0") + "%") : "—");
+            NodeText(g, x, y, r, cy, s, alive ? MP_BTN_TOP : themeSub);
         }
 
         void DrawThrottle(Graphics g, float x, float y, float r, float cy, Node n, float pwm, float pct)
         {
             bool alive = pwm > 0f;
-            Color c = alive ? Mix(MP_FIELD, C_SERVO, pct / 100f) : MP_FIELD;
-            using (SolidBrush br = new SolidBrush(Color.FromArgb(46, c.R, c.G, c.B)))
-                g.FillEllipse(br, x - r, y - r, r * 2, r * 2);
-            using (Pen p = new Pen(C_SERVO, 2f)) g.DrawEllipse(p, x - r, y - r, r * 2, r * 2);
+            using (SolidBrush br = new SolidBrush(Color.FromArgb(alive ? 230 : 90, C_SERVO.R, C_SERVO.G, C_SERVO.B)))
+                g.FillEllipse(br, x - r * 0.6f, y - r * 0.6f, r * 1.2f, r * 1.2f);
             // 推力条 / 喷焰随输出量伸缩
             float len = r * (0.4f + pct / 100f * 2.2f);
-            using (SolidBrush br = new SolidBrush(Color.FromArgb(alive ? 200 : 60,
-                MP_BTN_TOP.R, MP_BTN_TOP.G, MP_BTN_TOP.B)))
-                g.FillRectangle(br, x - r * 0.32f, y - r * 0.5f - len, r * 0.64f, len);
-            NodeText(g, x, y, r, cy, "CH" + n.Ch + " " + n.Label,
-                alive ? ((int)pwm + " / " + pct.ToString("0") + "%") : "—",
-                alive ? MP_BTN_TOP : themeSub);
+            using (SolidBrush br = new SolidBrush(Color.FromArgb(alive ? 210 : 60,
+                C_PROP.R, C_PROP.G, C_PROP.B)))
+                g.FillRectangle(br, x - r * 0.30f, y - r * 0.5f - len, r * 0.60f, len);
+            string s = "CH" + n.Ch + " " + n.Label + " "
+                + (alive ? ((int)pwm + "·" + pct.ToString("0") + "%") : "—");
+            NodeText(g, x, y, r, cy, s, alive ? MP_BTN_TOP : themeSub);
         }
+
     }
 }
