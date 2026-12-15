@@ -175,3 +175,31 @@ MP 深色主题周期回刷子控件，用 200ms Timer **仅面板可见时**常
 出 MSI 时 `04_打包工程` 脚本的 `must` 清单需补 `zh-display-cn.cs`
 （交接说明第 223 行：「脚本的 must 清单若新增插件要手动补进去」）。
 调试期只本地提交，不 push。
+
+
+## 2026-12-15 11:10 修复：重启后经纬度框消失 + 仿真卡死（v1.1）
+
+**现象**：安装/重启 MP 后进仿真页，中文在但「清除参数」右边的经纬度框不见了；点仿真后主界面灰屏卡死。
+
+**根因（日志 + MP 源码）**：
+- `MainV2.PluginThread()` 是**独立后台线程**按 `1/loopratehz` 调 `Plugin.Loop()`；`Loaded()` 也在加载线程里。
+  原 `zh-sitl-cn` 只在 `Loaded()` 里 `BeginInvoke` 一次，若那时 SITL 页还没创建（重启后常见），
+  之后 1Hz 的 `Loop()` 重试就在**后台线程**执行 `gb4.Controls.Add(homeBox)` →
+  新控件句柄挂在没有消息循环的后台线程上 → **控件显示不出来，且 UI 线程 SendMessage 阻塞 → 整窗灰屏卡死**。
+  中文能显示只是因为改 `Text` 不需要新句柄。
+- `zh-sitl-local` 之前用 `BundledPath` 指向 `ProgramData\Mission Planner\sitl`，
+  但 MP 的 `sitldirectory` 在 Windows 上固定是 `文档\Mission Planner\sitl\`（`Settings.GetUserDataDirectory()`），
+  本机该目录本来就有 MP 下载的整套 SITL 文件 → exe 从 ProgramData 起、HOME/参数/工作目录在 Documents，**两个目录混用**。
+
+**修复**：
+- `zh-sitl-cn.cs` **v1.1（16,369 字节）**：`QueueHook()`（Loaded/Loop 后台线程只做这一个动作）→
+  `mf.BeginInvoke((Action)HookOnce)` → `TryHook()` 里 Translate/HookVersion/AddHomeBox/themeTimer
+  全部在 UI 线程执行；`volatile bool hookPending` 防重复堆积；`TryHook()` 返回 bool，
+  经纬度框真正挂上才 `done=true`；`PlaceHomeBox` 右侧放不下时贴容器右侧，保证整个框可见可点。
+- `zh-sitl-local.cs` **v1.1（6,895 字节）**：SITL 页出现后（同样经 UI 线程）读实例字段 `sitldirectory`，
+  里面有 `ArduCopter.exe` 就把 `cmb_version.SelectedIndex` 设到第 4 项 `Skip Download`（index 3）→
+  `CheckandGetSITLImage` 走 `release_type=null` 的原生离线分支，直接用同目录
+  `文档\Mission Planner\sitl\ArduPlane.exe` 等，不下载不混目录；`sitldirectory` 缺 exe 时才退回 `BundledPath`。
+
+**部署**：`一键修复仿真与经纬度框.bat`（自提权 → 拷两个插件 → 显示字节数 →
+结束 MissionPlanner.exe 与残留 ArduCopter/ArduPlane/ArduRover/ArduHeli 进程 → 重启 MP）。
