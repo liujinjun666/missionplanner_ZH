@@ -11,10 +11,12 @@ namespace ZhSitlCn
     // 仿真页（GCSViews.SITL）汉化 + 起始经纬度设置框。
     // 官方 exe 一字不动：控件文本按「英文原文精确替换」幂等汉化，
     // 版本下拉只改绘制不改值；经纬度框只改地图标记 Position，不碰数据源、不写飞控参数。
+    // 注意：MP 的 Plugin.Loop() 跑在独立后台线程，所有控件操作必须排队回 UI 线程执行，
+    // 否则新建控件句柄挂在没有消息循环的线程上 → 控件不显示、界面卡死。
     public class ZhSitlCnPlugin : MissionPlanner.Plugin.Plugin
     {
         public override string Name { get { return "ZhSitlCn"; } }
-        public override string Version { get { return "1.0"; } }
+        public override string Version { get { return "1.1"; } }
         public override string Author { get { return "local"; } }
 
         // 控件名 -> "英文原文|中文"（只有当前文本等于英文原文时才替换，保护官方已有中文）
@@ -49,7 +51,8 @@ namespace ZhSitlCn
             {"Skip Download", "跳过下载"}
         };
 
-        bool done;
+        volatile bool done;
+        volatile bool hookPending;
         Control sitlPage;
         Panel homeBox;
         TextBox txtLat, txtLng;
@@ -66,40 +69,59 @@ namespace ZhSitlCn
         public override bool Loaded()
         {
             loopratehz = 1;
-            try
-            {
-                Control mf = Host.MainForm;
-                if (mf != null && !mf.IsDisposed) mf.BeginInvoke((Action)HookOnce);
-            }
-            catch { }
+            QueueHook();
             return true;
         }
 
+        // 把挂载动作排进 UI 线程消息队列（后台线程绝不直接碰控件）
+        void QueueHook()
+        {
+            if (done || hookPending) return;
+            try
+            {
+                Control mf = Host.MainForm;
+                if (mf == null || mf.IsDisposed || !mf.IsHandleCreated) return;
+                hookPending = true;
+                mf.BeginInvoke((Action)HookOnce);
+            }
+            catch { hookPending = false; }
+        }
+
+        // 只在 UI 线程执行
         void HookOnce()
         {
+            hookPending = false;
             if (done) return;
-            try { TryHook(); }
+            try
+            {
+                if (TryHook()) done = true;
+            }
             catch { }
         }
 
-        void TryHook()
+        bool TryHook()
         {
             Control mf = Host.MainForm;
-            if (mf == null || mf.IsDisposed) return;
+            if (mf == null || mf.IsDisposed) return false;
             Control page = FindSitl(mf);
-            if (page == null) return;
+            if (page == null) return false;          // 仿真页还没创建，等下一次 Loop
             sitlPage = page;
 
             Translate(page);
             HookVersion(page);
-            AddHomeBox(page);
+            if (!AddHomeBox(page)) return false;      // 经纬度框没挂上就下个 tick 重试
+
+            page.VisibleChanged -= OnPageVisible;
             page.VisibleChanged += OnPageVisible;
 
-            themeTimer = new Timer();
-            themeTimer.Interval = 200;
-            themeTimer.Tick += OnTick;
-            themeTimer.Start();
-            done = true;
+            if (themeTimer == null)
+            {
+                themeTimer = new Timer();
+                themeTimer.Interval = 200;
+                themeTimer.Tick += OnTick;
+            }
+            if (!themeTimer.Enabled) themeTimer.Start();
+            return true;
         }
 
         // ───────── 汉化 ─────────
@@ -152,13 +174,20 @@ namespace ZhSitlCn
         }
 
         // ───────── 起始经纬度设置框 ─────────
-        void AddHomeBox(Control page)
+        bool AddHomeBox(Control page)
         {
             // 按用户要求放到「清除参数」(chk_wipe) 右边：父容器是 groupBox4（高级用户区），
             // 该容器 Anchor=Left|Right 会随窗口拉宽，chk_wipe 固定不动，其右侧正好是空白
             Control gb4 = FindByName(page, "groupBox4");
             wipeBox = FindByName(page, "chk_wipe");
-            if (gb4 == null || FindByName(gb4, "zhSitlHome") != null) return;
+            if (gb4 == null) return false;
+
+            Control exist = FindByName(gb4, "zhSitlHome");
+            if (exist != null)
+            {
+                homeBox = exist as Panel;
+                return homeBox != null;
+            }
 
             homeBox = new Panel();
             homeBox.Name = "zhSitlHome";
@@ -202,26 +231,28 @@ namespace ZhSitlCn
             gb4.Controls.Add(homeBox);
             homeBox.BringToFront();
             PlaceHomeBox(gb4);
+            gb4.Resize -= OnGbResize;
             gb4.Resize += OnGbResize;
 
             ApplyTheme();
             FillFromMarker();
+            return true;
         }
 
         void PlaceHomeBox(Control gb4)
         {
-            int x = 8;
-            if (wipeBox != null) x = wipeBox.Right + 8;
-            // 容器没被拉宽时，避免面板整个跑到可视区外
-            int maxX = gb4.ClientSize.Width - 120;
-            if (x > maxX) x = maxX;
+            if (homeBox == null) return;
+            int w = gb4.ClientSize.Width;
+            int x = (wipeBox != null) ? wipeBox.Right + 8 : 8;
+            // 位置按用户要求在「清除参数」右边；右边空间不够时贴容器右侧，保证整个框可见可点
+            if (w > 0 && x + homeBox.Width > w - 4) x = w - homeBox.Width - 4;
             if (x < 8) x = 8;
             homeBox.Location = new Point(x, 6);
         }
 
         void OnGbResize(object sender, EventArgs e)
         {
-            try { if (homeBox != null) PlaceHomeBox((Control)sender); }
+            try { PlaceHomeBox((Control)sender); }
             catch { }
         }
 
@@ -379,14 +410,17 @@ namespace ZhSitlCn
 
         public override bool Loop()
         {
-            // 仿真页懒加载：1Hz 只试到挂上为止，之后完全空转
-            if (!done) { try { TryHook(); } catch { } }
+            // 1Hz 只负责把挂载排回 UI 线程，挂上后完全空转，不碰控件
+            if (!done) QueueHook();
             return true;
         }
 
         public override bool Exit()
         {
-            try { if (themeTimer != null) { themeTimer.Stop(); themeTimer.Dispose(); } }
+            try
+            {
+                if (themeTimer != null) { themeTimer.Stop(); themeTimer.Dispose(); themeTimer = null; }
+            }
             catch { }
             return true;
         }
