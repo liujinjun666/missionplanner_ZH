@@ -137,6 +137,36 @@ MP 自带两个离线入口（本机 1.3.83 exe 元数据已确认）：
 边角：`GetDefaultConfig()` 每次仍会尝试联网取 `sim_vehicle.py` / 默认参数，本地已有则兜底；
 地图瓦片与 SRTM 地形高度要完全离线还需预置缓存。
 
+## 仿真页汉化 + 起始经纬度设置框（v1.0，B）
+
+`zh-sitl-cn.cs`（**14,611 字节** / 388 行），仍是运行时显示层插件，官方 exe 一字不动。
+
+**汉化**（字典来源：官方 `GCSViews/SITL.resx`，用 jsdelivr CDN 取到完整 190KB 文件解析）：
+17 个控件按「控件名 + 英文原文精确替换」幂等汉化，只有当前文本等于英文原文才替换，
+保护官方 zh-Hans 已有中文。覆盖 4 个机型标签（Plane/Rover/Multirotor/Helicopter →
+固定翼/无人车/多旋翼/直升机）、4 个 GroupBox 标题、Heading/Sim Speed/Model/
+Extra command line/Wipe、4 个集群按钮、以及 cmb_version 的
+`Latest (Dev)`/`Beta`/`Stable`/`Skip Download`。
+`cmb_version` 绑定的是 `Dictionary<string, RELEASE_TYPES?>`（`DisplayMember="Key"`），
+**只改 OwnerDraw 绘制、绝不改 Items/SelectedValue**（值反查依赖英文 Key），
+与航点命令「只改绘制不改值」同一套铁律。
+边界：`Downloading`/`Failed to start the simulator` 等是代码里硬编码的
+MessageBox/LoadingBox 文本，不改 exe 就汉化不到，本次不做。
+
+**起始经纬度设置框**：在 `groupBox1`（Home Location）右下角叠加 `Panel`（334×56，
+`Anchor=Bottom|Right`，随容器缩放），含标题、纬度/经度输入框与「应用」按钮。
+按钮照 MP 原生外观（黄绿实心 + 深绿边 + 黑字），输入框深灰 `(67,68,69)` + 白字；
+MP 深色主题周期回刷子控件，用 200ms Timer **仅面板可见时**常驻校正配色。
+点「应用」→ 反射设 `SITL.homemarker.Position`（`PointLatLng(lat,lng)`），
+`markeroverlay.Markers[0]` 就是同一个对象，`BuildHomeLocation()` 直接读它，
+所以仿真起始位置立即生效；同时把地图 `myGMAP1.Position` 居中刷新。
+输入框初值从当前 marker 读；切回仿真页时 MP 的 `Activate()` 会重置 homemarker，
+插件用 `VisibleChanged` + 600ms 延迟静默恢复用户设定值，允许地图拖动照常使用。
+不碰数据源、不写飞控参数。
+
+**部署**：点 `一键部署SITL汉化插件.bat` → UAC 点「是」，核对打印的 **14,611 字节**，
+完全退出 MP 再启动。仿真页懒加载：1Hz Loop 只试到挂上为止，之后完全空转。
+
 ## 打包提醒
 
 出 MSI 时 `04_打包工程` 脚本的 `must` 清单需补 `zh-display-cn.cs`

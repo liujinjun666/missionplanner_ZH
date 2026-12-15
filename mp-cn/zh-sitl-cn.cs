@@ -1,0 +1,388 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Globalization;
+using System.Reflection;
+using System.Windows.Forms;
+
+namespace ZhSitlCn
+{
+    // 仿真页（GCSViews.SITL）汉化 + 起始经纬度设置框。
+    // 官方 exe 一字不动：控件文本按「英文原文精确替换」幂等汉化，
+    // 版本下拉只改绘制不改值；经纬度框只改地图标记 Position，不碰数据源、不写飞控参数。
+    public class ZhSitlCnPlugin : MissionPlanner.Plugin.Plugin
+    {
+        public override string Name { get { return "ZhSitlCn"; } }
+        public override string Version { get { return "1.0"; } }
+        public override string Author { get { return "local"; } }
+
+        // 控件名 -> "英文原文|中文"（只有当前文本等于英文原文时才替换，保护官方已有中文）
+        static readonly Dictionary<string, string> UiZh = new Dictionary<string, string>
+        {
+            {"groupBox1", "Home Location - Drag Me|起始位置 - 拖动标记"},
+            {"groupBox2", "Please select a firmware to run|请选择要运行的固件"},
+            {"groupBox3", "Options|选项"},
+            {"groupBox4", "Advanced users only|高级用户专用"},
+            {"label1", "Heading|航向"},
+            {"label2", "Sim Speed|仿真倍速"},
+            {"label7", "Model|机型"},
+            {"label8", "Extra command line|附加命令行"},
+            {"label3", "Helicopter|直升机"},
+            {"label4", "Multirotor|多旋翼"},
+            {"label5", "Rover|无人车"},
+            {"label6", "Plane|固定翼"},
+            {"chk_wipe", "Wipe|清除参数"},
+            {"but_swarmseq", "Copter Swarm - Single link|多旋翼集群 - 单链路"},
+            {"but_swarmlink", "Copter Swarm - Multilink|多旋翼集群 - 多链路"},
+            {"but_swarmplane", "Plane Swarm - Multilink|固定翼集群 - 多链路"},
+            {"but_swarmrover", "Rover Swarm - Multilink|无人车集群 - 多链路"}
+        };
+
+        // cmb_version 绑定的是 Dictionary<string, RELEASE_TYPES?>，DisplayMember="Key"；
+        // 只改 DrawItem 绘制，不改 Items / SelectedValue（值反查依赖英文 Key）。
+        static readonly Dictionary<string, string> VerZh = new Dictionary<string, string>
+        {
+            {"Latest (Dev)", "最新（开发版）"},
+            {"Beta", "测试版"},
+            {"Stable", "稳定版"},
+            {"Skip Download", "跳过下载"}
+        };
+
+        bool done;
+        Control sitlPage;
+        Panel homeBox;
+        TextBox txtLat, txtLng;
+        Button btnApply;
+        Label lblTitle;
+        Timer themeTimer;
+        bool hasUserPos;
+        double userLat, userLng;
+        int pendingRestore;
+
+        public override bool Init() { return true; }
+
+        public override bool Loaded()
+        {
+            loopratehz = 1;
+            try
+            {
+                Control mf = Host.MainForm;
+                if (mf != null && !mf.IsDisposed) mf.BeginInvoke((Action)HookOnce);
+            }
+            catch { }
+            return true;
+        }
+
+        void HookOnce()
+        {
+            if (done) return;
+            try { TryHook(); }
+            catch { }
+        }
+
+        void TryHook()
+        {
+            Control mf = Host.MainForm;
+            if (mf == null || mf.IsDisposed) return;
+            Control page = FindSitl(mf);
+            if (page == null) return;
+            sitlPage = page;
+
+            Translate(page);
+            HookVersion(page);
+            AddHomeBox(page);
+            page.VisibleChanged += OnPageVisible;
+
+            themeTimer = new Timer();
+            themeTimer.Interval = 200;
+            themeTimer.Tick += OnTick;
+            themeTimer.Start();
+            done = true;
+        }
+
+        // ───────── 汉化 ─────────
+        void Translate(Control root)
+        {
+            foreach (Control c in All(root))
+            {
+                string pair;
+                if (!UiZh.TryGetValue(c.Name, out pair)) continue;
+                int k = pair.IndexOf('|');
+                if (k < 0) continue;
+                string en = pair.Substring(0, k), zh = pair.Substring(k + 1);
+                if (c.Text == en) c.Text = zh;
+            }
+        }
+
+        void HookVersion(Control page)
+        {
+            ComboBox cb = FindByName(page, "cmb_version") as ComboBox;
+            if (cb == null) return;
+            cb.DrawMode = DrawMode.OwnerDrawFixed;
+            cb.DrawItem -= OnDrawVersion;
+            cb.DrawItem += OnDrawVersion;
+        }
+
+        void OnDrawVersion(object sender, DrawItemEventArgs e)
+        {
+            try
+            {
+                if (e.Index < 0) return;
+                ComboBox cb = sender as ComboBox;
+                if (cb == null) return;
+                object it = cb.Items[e.Index];
+                string key = "";
+                if (it is DictionaryEntry)
+                    key = Convert.ToString(((DictionaryEntry)it).Key);
+                else if (it != null)
+                {
+                    PropertyInfo pi = it.GetType().GetProperty("Key");
+                    key = pi != null ? Convert.ToString(pi.GetValue(it, null)) : it.ToString();
+                }
+                string zh;
+                if (!VerZh.TryGetValue(key, out zh)) zh = key;
+                e.DrawBackground();
+                using (SolidBrush br = new SolidBrush(e.ForeColor))
+                    e.Graphics.DrawString(zh, e.Font, br, e.Bounds.X + 2, e.Bounds.Y + 1);
+                e.DrawFocusRectangle();
+            }
+            catch { }
+        }
+
+        // ───────── 起始经纬度设置框 ─────────
+        void AddHomeBox(Control page)
+        {
+            Control gb1 = FindByName(page, "groupBox1");
+            if (gb1 == null || FindByName(gb1, "zhSitlHome") != null) return;
+
+            homeBox = new Panel();
+            homeBox.Name = "zhSitlHome";
+            homeBox.Size = new Size(334, 56);
+            homeBox.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
+            homeBox.BorderStyle = BorderStyle.FixedSingle;
+
+            lblTitle = new Label();
+            lblTitle.Text = "起始经纬度（仿真起点）";
+            lblTitle.AutoSize = false;
+            lblTitle.Bounds = new Rectangle(6, 3, 300, 16);
+
+            Label la = new Label();
+            la.Text = "纬度";
+            la.AutoSize = false;
+            la.Bounds = new Rectangle(6, 26, 30, 18);
+            txtLat = new TextBox();
+            txtLat.Bounds = new Rectangle(36, 24, 96, 21);
+            txtLat.BorderStyle = BorderStyle.FixedSingle;
+
+            Label lo = new Label();
+            lo.Text = "经度";
+            lo.AutoSize = false;
+            lo.Bounds = new Rectangle(138, 26, 30, 18);
+            txtLng = new TextBox();
+            txtLng.Bounds = new Rectangle(168, 24, 96, 21);
+            txtLng.BorderStyle = BorderStyle.FixedSingle;
+
+            btnApply = new Button();
+            btnApply.Text = "应用";
+            btnApply.Bounds = new Rectangle(272, 23, 54, 23);
+            btnApply.FlatStyle = FlatStyle.Flat;
+            btnApply.Click += OnApply;
+
+            homeBox.Controls.Add(lblTitle);
+            homeBox.Controls.Add(la);
+            homeBox.Controls.Add(txtLat);
+            homeBox.Controls.Add(lo);
+            homeBox.Controls.Add(txtLng);
+            homeBox.Controls.Add(btnApply);
+            gb1.Controls.Add(homeBox);
+            homeBox.BringToFront();
+            PlaceHomeBox(gb1);
+            gb1.Resize += OnGbResize;
+
+            ApplyTheme();
+            FillFromMarker();
+        }
+
+        void PlaceHomeBox(Control gb1)
+        {
+            int x = gb1.ClientSize.Width - homeBox.Width - 8;
+            int y = gb1.ClientSize.Height - homeBox.Height - 8;
+            if (x < 0) x = 0;
+            if (y < 0) y = 0;
+            homeBox.Location = new Point(x, y);
+        }
+
+        void OnGbResize(object sender, EventArgs e)
+        {
+            try { if (homeBox != null) PlaceHomeBox((Control)sender); }
+            catch { }
+        }
+
+        // 从地图标记读当前起始位置填入输入框（Activate 会把 homemarker 设为规划家位置或默认值）
+        void FillFromMarker()
+        {
+            try
+            {
+                object marker = GetHomeMarker();
+                if (marker == null) return;
+                PropertyInfo pp = marker.GetType().GetProperty("Position");
+                if (pp == null) return;
+                object pos = pp.GetValue(marker, null);
+                if (pos == null) return;
+                PropertyInfo pla = pos.GetType().GetProperty("Lat");
+                PropertyInfo plo = pos.GetType().GetProperty("Lng");
+                if (pla == null || plo == null) return;
+                double la = Convert.ToDouble(pla.GetValue(pos, null), CultureInfo.InvariantCulture);
+                double lo = Convert.ToDouble(plo.GetValue(pos, null), CultureInfo.InvariantCulture);
+                txtLat.Text = la.ToString("0.0000000", CultureInfo.InvariantCulture);
+                txtLng.Text = lo.ToString("0.0000000", CultureInfo.InvariantCulture);
+            }
+            catch { }
+        }
+
+        object GetHomeMarker()
+        {
+            if (sitlPage == null) return null;
+            FieldInfo fi = sitlPage.GetType().GetField("homemarker",
+                BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+            return fi == null ? null : fi.GetValue(sitlPage);
+        }
+
+        void OnApply(object sender, EventArgs e)
+        {
+            double lat, lng;
+            if (!double.TryParse(txtLat.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out lat) ||
+                !double.TryParse(txtLng.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out lng) ||
+                lat < -90 || lat > 90 || lng < -180 || lng > 180)
+            {
+                MessageBox.Show("请输入有效纬度 (-90~90) 和经度 (-180~180)", "起始经纬度");
+                return;
+            }
+            hasUserPos = true;
+            userLat = lat;
+            userLng = lng;
+            pendingRestore = 0;
+            ApplyPos(lat, lng);
+        }
+
+        // 只改地图标记 Position：BuildHomeLocation(markeroverlay.Markers[0].Position) 直接用它
+        void ApplyPos(double lat, double lng)
+        {
+            try
+            {
+                object marker = GetHomeMarker();
+                if (marker == null) return;
+                PropertyInfo pp = marker.GetType().GetProperty("Position");
+                if (pp == null) return;
+                object pos = Activator.CreateInstance(pp.PropertyType, new object[] { lat, lng });
+                pp.SetValue(marker, pos, null);
+                Control map = FindByName(sitlPage, "myGMAP1");
+                if (map != null)
+                {
+                    PropertyInfo mp = map.GetType().GetProperty("Position");
+                    if (mp != null) mp.SetValue(map, pos, null);
+                    map.Invalidate();
+                }
+            }
+            catch { }
+        }
+
+        // 切回仿真页时 MP 的 Activate() 会重置 homemarker；延迟 600ms 静默恢复用户设定值
+        void OnPageVisible(object sender, EventArgs e)
+        {
+            try
+            {
+                if (sitlPage != null && sitlPage.Visible && hasUserPos) pendingRestore = 3;
+            }
+            catch { }
+        }
+
+        // MP 深色主题会周期性回刷子控件，200ms 常驻校正（仅面板可见时）
+        void ApplyTheme()
+        {
+            if (homeBox == null) return;
+            Color bg = Color.FromArgb(45, 45, 48);
+            Color fg = Color.White;
+            Color field = Color.FromArgb(67, 68, 69);
+            try
+            {
+                Control mf = Host.MainForm;
+                if (mf != null) { bg = mf.BackColor; fg = mf.ForeColor; }
+            }
+            catch { }
+            if (homeBox.BackColor != bg) homeBox.BackColor = bg;
+            foreach (Control c in homeBox.Controls)
+            {
+                if (c is TextBox)
+                {
+                    if (c.BackColor != field) c.BackColor = field;
+                    if (c.ForeColor != Color.White) c.ForeColor = Color.White;
+                }
+                else if (c is Button)
+                {
+                    if (c.BackColor != Color.FromArgb(173, 215, 60)) c.BackColor = Color.FromArgb(173, 215, 60);
+                    if (c.ForeColor != Color.Black) c.ForeColor = Color.Black;
+                    Button b = (Button)c;
+                    if (b.FlatAppearance.BorderColor != Color.FromArgb(64, 87, 4))
+                        b.FlatAppearance.BorderColor = Color.FromArgb(64, 87, 4);
+                }
+                else if (c is Label)
+                {
+                    if (c.ForeColor != fg) c.ForeColor = fg;
+                }
+            }
+        }
+
+        void OnTick(object sender, EventArgs e)
+        {
+            try
+            {
+                if (homeBox != null && homeBox.Visible) ApplyTheme();
+                if (pendingRestore > 0 && --pendingRestore == 0 && hasUserPos)
+                {
+                    ApplyPos(userLat, userLng);
+                    FillFromMarker();
+                }
+            }
+            catch { }
+        }
+
+        // ───────── 控件树工具 ─────────
+        IEnumerable<Control> All(Control root)
+        {
+            if (root == null) yield break;
+            yield return root;
+            foreach (Control c in root.Controls)
+                foreach (Control x in All(c)) yield return x;
+        }
+
+        Control FindSitl(Control root)
+        {
+            foreach (Control c in All(root))
+                if (c.GetType().Name == "SITL" && c.Name == "SITL") return c;
+            return null;
+        }
+
+        Control FindByName(Control root, string name)
+        {
+            foreach (Control c in All(root))
+                if (c.Name == name) return c;
+            return null;
+        }
+
+        public override bool Loop()
+        {
+            // 仿真页懒加载：1Hz 只试到挂上为止，之后完全空转
+            if (!done) { try { TryHook(); } catch { } }
+            return true;
+        }
+
+        public override bool Exit()
+        {
+            try { if (themeTimer != null) { themeTimer.Stop(); themeTimer.Dispose(); } }
+            catch { }
+            return true;
+        }
+    }
+}
