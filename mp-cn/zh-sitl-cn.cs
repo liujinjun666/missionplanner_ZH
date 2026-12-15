@@ -55,6 +55,7 @@ namespace ZhSitlCn
         TextBox txtLat, txtLng;
         Button btnApply;
         Label lblTitle;
+        Control wipeBox;
         Timer themeTimer;
         bool hasUserPos;
         double userLat, userLng;
@@ -153,39 +154,42 @@ namespace ZhSitlCn
         // ───────── 起始经纬度设置框 ─────────
         void AddHomeBox(Control page)
         {
-            Control gb1 = FindByName(page, "groupBox1");
-            if (gb1 == null || FindByName(gb1, "zhSitlHome") != null) return;
+            // 按用户要求放到「清除参数」(chk_wipe) 右边：父容器是 groupBox4（高级用户区），
+            // 该容器 Anchor=Left|Right 会随窗口拉宽，chk_wipe 固定不动，其右侧正好是空白
+            Control gb4 = FindByName(page, "groupBox4");
+            wipeBox = FindByName(page, "chk_wipe");
+            if (gb4 == null || FindByName(gb4, "zhSitlHome") != null) return;
 
             homeBox = new Panel();
             homeBox.Name = "zhSitlHome";
-            homeBox.Size = new Size(334, 56);
-            homeBox.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
+            homeBox.Size = new Size(334, 46);
+            homeBox.Anchor = AnchorStyles.Top | AnchorStyles.Left;
             homeBox.BorderStyle = BorderStyle.FixedSingle;
 
             lblTitle = new Label();
             lblTitle.Text = "起始经纬度（仿真起点）";
             lblTitle.AutoSize = false;
-            lblTitle.Bounds = new Rectangle(6, 3, 300, 16);
+            lblTitle.Bounds = new Rectangle(6, 2, 300, 15);
 
             Label la = new Label();
             la.Text = "纬度";
             la.AutoSize = false;
-            la.Bounds = new Rectangle(6, 26, 30, 18);
+            la.Bounds = new Rectangle(6, 21, 30, 18);
             txtLat = new TextBox();
-            txtLat.Bounds = new Rectangle(36, 24, 96, 21);
+            txtLat.Bounds = new Rectangle(36, 19, 96, 21);
             txtLat.BorderStyle = BorderStyle.FixedSingle;
 
             Label lo = new Label();
             lo.Text = "经度";
             lo.AutoSize = false;
-            lo.Bounds = new Rectangle(138, 26, 30, 18);
+            lo.Bounds = new Rectangle(138, 21, 30, 18);
             txtLng = new TextBox();
-            txtLng.Bounds = new Rectangle(168, 24, 96, 21);
+            txtLng.Bounds = new Rectangle(168, 19, 96, 21);
             txtLng.BorderStyle = BorderStyle.FixedSingle;
 
             btnApply = new Button();
             btnApply.Text = "应用";
-            btnApply.Bounds = new Rectangle(272, 23, 54, 23);
+            btnApply.Bounds = new Rectangle(272, 18, 54, 22);
             btnApply.FlatStyle = FlatStyle.Flat;
             btnApply.Click += OnApply;
 
@@ -195,22 +199,24 @@ namespace ZhSitlCn
             homeBox.Controls.Add(lo);
             homeBox.Controls.Add(txtLng);
             homeBox.Controls.Add(btnApply);
-            gb1.Controls.Add(homeBox);
+            gb4.Controls.Add(homeBox);
             homeBox.BringToFront();
-            PlaceHomeBox(gb1);
-            gb1.Resize += OnGbResize;
+            PlaceHomeBox(gb4);
+            gb4.Resize += OnGbResize;
 
             ApplyTheme();
             FillFromMarker();
         }
 
-        void PlaceHomeBox(Control gb1)
+        void PlaceHomeBox(Control gb4)
         {
-            int x = gb1.ClientSize.Width - homeBox.Width - 8;
-            int y = gb1.ClientSize.Height - homeBox.Height - 8;
-            if (x < 0) x = 0;
-            if (y < 0) y = 0;
-            homeBox.Location = new Point(x, y);
+            int x = 8;
+            if (wipeBox != null) x = wipeBox.Right + 8;
+            // 容器没被拉宽时，避免面板整个跑到可视区外
+            int maxX = gb4.ClientSize.Width - 120;
+            if (x > maxX) x = maxX;
+            if (x < 8) x = 8;
+            homeBox.Location = new Point(x, 6);
         }
 
         void OnGbResize(object sender, EventArgs e)

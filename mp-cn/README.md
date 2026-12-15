@@ -139,7 +139,7 @@ MP 自带两个离线入口（本机 1.3.83 exe 元数据已确认）：
 
 ## 仿真页汉化 + 起始经纬度设置框（v1.0，B）
 
-`zh-sitl-cn.cs`（**14,611 字节** / 388 行），仍是运行时显示层插件，官方 exe 一字不动。
+`zh-sitl-cn.cs`（**15,004 字节** / 394 行），仍是运行时显示层插件，官方 exe 一字不动。
 
 **汉化**（字典来源：官方 `GCSViews/SITL.resx`，用 jsdelivr CDN 取到完整 190KB 文件解析）：
 17 个控件按「控件名 + 英文原文精确替换」幂等汉化，只有当前文本等于英文原文才替换，
@@ -153,8 +153,11 @@ Extra command line/Wipe、4 个集群按钮、以及 cmb_version 的
 边界：`Downloading`/`Failed to start the simulator` 等是代码里硬编码的
 MessageBox/LoadingBox 文本，不改 exe 就汉化不到，本次不做。
 
-**起始经纬度设置框**：在 `groupBox1`（Home Location）右下角叠加 `Panel`（334×56，
-`Anchor=Bottom|Right`，随容器缩放），含标题、纬度/经度输入框与「应用」按钮。
+**起始经纬度设置框**：按用户要求放在「清除参数」(`chk_wipe`) **右边** ——
+父容器改为 `groupBox4`（Advanced users only / 高级用户专用），叠加 `Panel`（334×46，
+`Anchor=Top|Left`，`Location = chk_wipe.Right + 8`，挂 `groupBox4.Resize` 重定位）。
+该容器 `Anchor=Left|Right` 会随主窗口拉宽，而 `chk_wipe` 固定不动，其右侧正好是空白；
+设计尺寸下也做了 `maxX` 夹取，避免面板跑到可视区外。含标题、纬度/经度输入框与「应用」按钮。
 按钮照 MP 原生外观（黄绿实心 + 深绿边 + 黑字），输入框深灰 `(67,68,69)` + 白字；
 MP 深色主题周期回刷子控件，用 200ms Timer **仅面板可见时**常驻校正配色。
 点「应用」→ 反射设 `SITL.homemarker.Position`（`PointLatLng(lat,lng)`），
@@ -164,7 +167,7 @@ MP 深色主题周期回刷子控件，用 200ms Timer **仅面板可见时**常
 插件用 `VisibleChanged` + 600ms 延迟静默恢复用户设定值，允许地图拖动照常使用。
 不碰数据源、不写飞控参数。
 
-**部署**：点 `一键部署SITL汉化插件.bat` → UAC 点「是」，核对打印的 **14,611 字节**，
+**部署**：点 `一键部署SITL汉化插件.bat` → UAC 点「是」，核对打印的 **15,004 字节**，
 完全退出 MP 再启动。仿真页懒加载：1Hz Loop 只试到挂上为止，之后完全空转。
 
 ## 打包提醒

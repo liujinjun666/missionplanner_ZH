@@ -150,6 +150,7 @@ C:\Program Files (x86)\Mission Planner\plugins\
 
 | 日期 | 项目 | 版本 | 说明 |
 |---|---|---|---|
+| 2026-12-15 | MP 中文化 | v1.0 | 起始经纬度框改放到「清除参数」右边（groupBox4 内、chk_wipe.Right+8，随容器 Resize 重定位）；15,004 字节 |
 | 2026-12-15 | MP 中文化 | v1.0 | 仿真页汉化 + 新增起始经纬度设置框：`zh-sitl-cn.cs`（17 控件英文精确替换、cmb_version 只改绘制不改值、反射设 homemarker.Position 并切页恢复）；14,611 字节 |
 | 2026-12-15 | MP 中文化 | v1.0 | 新模块 SITL 仿真离线本地化：`zh-sitl-local.cs` 反射设 `SITL.BundledPath`（3,090 字节）+ 一键部署 bat 断点续传预置本地 SITL 文件；官方 exe 不动 |
 | 2026-12-13 | MP 中文化 | v1.2 | 修 CS0123：CellMouseEnter 委托是 DataGridViewCellEventHandler（参数 DataGridViewCellEventArgs，非 CellMouse 版），插件此前静默不加载；60,304 字节
