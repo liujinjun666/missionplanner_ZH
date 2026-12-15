@@ -35,3 +35,6 @@ packages/**/*.rar
 .build/
 发布/
 *.msi
+
+# ───────── 不推送：SITL 离线文件（第三方编译产物，约 50MB，由部署脚本断点续传）─────────
+mp-cn/sitl-local/

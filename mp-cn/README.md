@@ -103,6 +103,40 @@ bat 自提权、只拷 `zh-display-cn.cs` 一个文件、打印源/目标字节�
    「原字段名（中文名）」且各列不重叠，勾选后快速栏数值仍正常（不能被除 100 或错位）。
 4. 面板/翻译不生效：`C:\ProgramData\Mission Planner\zh_plugin_errors.txt` 看 Roslyn 报错原文。
 
+## SITL 仿真离线本地化（v1.0）
+
+官方 exe 一字不动。`MenuSimulation` 只是切到 `GCSViews.SITL` 页，仿真进程本就是本机
+`Process.Start`；官方默认会联网从 `firmware.ardupilot.org/Tools/MissionPlanner/sitl/...`
+下载 ArduCopter/Plane/Rover/Heli 的 elf + 10 个 Cygwin DLL 到
+`%ProgramData%\Mission Planner\sitl\`。
+
+MP 自带两个离线入口（本机 1.3.83 exe 元数据已确认）：
+
+- `GCSViews.SITL.BundledPath`（public static string）：非空时优先从该本地目录找
+  `ArduCopter(.exe/.elf/.so)`，**完全不联网**；
+- `cmb_version` 选 `Skip Download`：release_type=null，跳过下载用本地已有文件。
+
+`zh-sitl-local.cs`（3,090 字节）：`Loaded()` 里反射设 `SITL.BundledPath` 指向本地 `sitl`
+目录（三个候选位置，必须确认 `ArduCopter.exe` 存在才设，避免指向空目录让仿真报错）；
+`loopratehz = 1` 且挂上后 Loop 完全空转，零轮询，不影响启动/切页速度。
+
+部署：点 **`一键部署SITL本地化.bat`** → UAC 点「是」。bat 做三件事：
+
+1. 拷 `zh-sitl-local.cs` → `plugins\`，打印源/目标字节数；
+2. 用 curl 断点续传把 4 个机型 exe + 10 个 Cygwin DLL + `vehicleinfo.py` / `sim_vehicle.py`
+   预置到 `%ProgramData%\Mission Planner\sitl\`（同目录 `sitl-local\` 已有文件先复用），
+   每个文件用 HEAD 的 `Content-Length` 与本地大小比对，相同即跳过、不同则 `-C -` 续传；
+3. 10 秒倒计时自动重启 MP。
+
+沙箱到 firmware.ardupilot.org 只有约 10KB/s 且会超时，所以**不把约 50MB 二进制塞进仓库**
+（`.gitignore` 排除 `mp-cn/sitl-local/`）；下载放在部署 bat 里由用户本机网络完成，
+网络慢或断线时**再点一次脚本即可续传**，不用重头下。出 MSI 时把 `sitl-local\` 一起打包。
+
+验证：启动后点「模拟」页，点机型图标应直接用本地 SITL 启动（不再出现 Downloading 弹窗），
+`C:\ProgramData\Mission Planner\zh_plugin_errors.txt` 无 `zh-sitl-local.cs` 报错。
+边角：`GetDefaultConfig()` 每次仍会尝试联网取 `sim_vehicle.py` / 默认参数，本地已有则兜底；
+地图瓦片与 SRTM 地形高度要完全离线还需预置缓存。
+
 ## 打包提醒
 
 出 MSI 时 `04_打包工程` 脚本的 `must` 清单需补 `zh-display-cn.cs`
