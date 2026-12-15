@@ -8,10 +8,14 @@
 | 安装包内文件 | 仓库源码 |
 |---|---|
 | `plugins/zh-brand.cs`、`zh-menu-cn.cs`、`zh-quickview-rf.cs` | `mp-cn/` |
+| `plugins/zh-display-cn.cs`、`zh-sitl-local.cs`、`zh-sitl-cn.cs` | `mp-cn/` |
 | `plugins/zh-ecu.cs` | `ecu-panel/zh-ecu.cs` |
 | 飞控 SD `scripts/swiwin_ecu_bridge.lua` | `ecu-panel/swiwin_ecu_bridge.lua` |
 | `plugins/zh-net.cs` | `net-panel/zh-net.cs` |
 | `plugins/zh-serial.cs` | `serial-monitor/zh-serial.cs` |
+| `plugins/zh-esc.cs` | `can-esc/zh-esc.cs` |
+| `plugins/zh-notch.cs` | `notch-panel/zh-notch.cs` |
+| `plugins/zh-output.cs` | `output-panel/zh-output.cs` |
 | 语言包 / 中文参数表 | 交接包 `02_中文参数表_pdef`、`03_插件源码`（不入库） |
 
 ## 出包流程
@@ -36,15 +40,16 @@ git tag -a rel-2026.11.08 -m "发布：中文化 v1.1 + ECU v1.2 + 网口 v1.1"
 - [ ] `git status` 干净，工作区无未提交改动
 - [ ] `zh-diag.cs` **不得进入安装包**（仓库里已被 `.gitignore` 排除；仍要确认 `plugins\` 目录和打包工程里没有它）
 - [ ] `test_script.lua`、`verify_lua_v12.py` 等调试脚本不得进包
-- [ ] 三个插件的 `Version` 属性与面板标题版本号一致
-  - `net-panel/zh-net.cs`：`Version` 返回 `1.1`，标题 `飞控网口设置 v1.1`
-  - `ecu-panel/zh-ecu.cs`：`Version` / 面板标题 `v1.2`
+- [ ] 各插件的 `Version` 属性与面板标题版本号一致
+  - `net-panel/zh-net.cs`：`Version` 返回 `1.2`，标题 `飞控网口设置 v1.2`
+  - `ecu-panel/zh-ecu.cs`：`Version` / 面板标题 `v1.3`
   - `serial-monitor/zh-serial.cs`：`Version` 返回 `1.4`，窗口标题 `遥测通信监听 v1.4`
-  - `mp-cn/` 三件套：`v1.1`
+  - `can-esc/zh-esc.cs`：`v1.1`；`notch-panel/zh-notch.cs`：`v1.8`；`output-panel/zh-output.cs`：`v1.1`
+  - `mp-cn/`：`zh-brand` v1.1、`zh-menu-cn` v1.1、`zh-quickview-rf` v1.0、`zh-display-cn` v1.0、`zh-sitl-local` v1.0、`zh-sitl-cn` v1.0
 - [ ] 源码改动已从 `feature/*` 同步到 `main`（用 `git checkout feature/xxx -- 子目录/` 核对无差异）
 - [ ] 中文化语言包 / 中文参数表从交接包 `02_中文参数表_pdef`、`03_插件源码` 取最新
-- [ ] 打包工程用交接包 `04_打包工程`，不手工拼装
-- [ ] 安装包在干净环境装一次：MP 启动无报错、三个勾选框都在、面板能读出参数
+- [ ] 打包工程用 `.workbuddy/msi_build/build_msi.py`（stage → genwxs → build → verify 一次跑完），不手工拼装
+- [ ] 安装包在干净环境装一次：MP 启动无报错、6 个勾选框都在、面板能读出参数
 - [ ] `C:/ProgramData/Mission Planner/zh_plugin_errors.txt` 无新增报错（有则说明有插件编译失败）
 
 ## 版本号规则
@@ -62,22 +67,30 @@ git tag -a rel-2026.11.08 -m "发布：中文化 v1.1 + ECU v1.2 + 网口 v1.1"
 ```
 MissionPlanner（安装目录）
 └── plugins/
-    ├── zh-brand.cs            中文化·品牌        ← mp-cn/zh-brand.cs
-    ├── zh-menu-cn.cs          中文化·菜单        ← mp-cn/zh-menu-cn.cs
-    ├── zh-quickview-rf.cs     中文化·快捷视图    ← mp-cn/zh-quickview-rf.cs
-    ├── zh-ecu.cs              玄云 ECU 控件     ← ecu-panel/zh-ecu.cs
-    ├── zh-net.cs              飞控网口调试控件   ← net-panel/zh-net.cs
-    └── zh-serial.cs           遥测通信监听       ← serial-monitor/zh-serial.cs
+    ├── zh-brand.cs            中文化·品牌           ← mp-cn/zh-brand.cs
+    ├── zh-menu-cn.cs          中文化·菜单           ← mp-cn/zh-menu-cn.cs
+    ├── zh-quickview-rf.cs     中文化·快捷视图       ← mp-cn/zh-quickview-rf.cs
+    ├── zh-display-cn.cs       中文化·快速栏/航点命令 ← mp-cn/zh-display-cn.cs
+    ├── zh-sitl-local.cs       SITL 离线本地化       ← mp-cn/zh-sitl-local.cs
+    ├── zh-sitl-cn.cs          仿真页汉化 + 起点经纬度 ← mp-cn/zh-sitl-cn.cs
+    ├── zh-ecu.cs              玄云 ECU 控件        ← ecu-panel/zh-ecu.cs
+    ├── zh-net.cs              飞控网口调试控件      ← net-panel/zh-net.cs
+    ├── zh-serial.cs           遥测通信监听          ← serial-monitor/zh-serial.cs
+    ├── zh-esc.cs              CAN 电调遥测          ← can-esc/zh-esc.cs
+    ├── zh-notch.cs            谐波滤波调试          ← notch-panel/zh-notch.cs
+    └── zh-output.cs           输出通道显示          ← output-panel/zh-output.cs
     语言包 zh-Hans / zh-Hant / zh-cn / zh-tw
-    中文参数表 *.apm.pdef.xml
+    中文参数表 *.apm.pdef.xml（10 个）
 ```
 
-外加：ECU 方案用到的 `swiwin_ecu_bridge.lua`（刷进飞控）、部署与使用说明文档。
+外加：ECU 方案用到的 `swiwin_ecu_bridge.lua`（刷进飞控）、部署与使用说明文档；
+SITL 离线文件（可选，约 50MB，**不入包**，由 `mp-cn/一键部署SITL本地化.bat` 预置到 `C:\ProgramData\Mission Planner\sitl\`）。
 
 ## 发布记录
 
 | 标签 | 日期 | 产物 | 大小 / SHA256 前 16 位 | 内容 |
 |---|---|---|---|---|
+| `rel-2026.12.15` | 2026-12-15 | `MissionPlanner_中文版_1.3.9679.3015_加固版6.msi` | 216,199,592 B / `7234e5d7e8f91d08` | **12 插件**：中文化三件套 + 快速栏/Display This 汉化 + 航点命令括号中文 + SITL 离线本地化 + 仿真页汉化/起始经纬度框 + ECU v1.3 + 网口 v1.2 + 遥测 v1.4 + CAN 电调 v1.1 + 谐波滤波 v1.8 + 输出通道 v1.1 |
 | `rel-2026.11.09` | 2026-11-09 | `MissionPlanner_中文版_1.3.9679.3015_加固版5.msi` | 216,142,152 B / `e1aa1fe0317e1b5c` | 中文化 v1.1 + ECU v1.2 + 网口 v1.1 + 遥测监听 **v1.4**（参数区配色跟随 MP 主题） |
 | `rel-2026.11.08` | 2026-11-08 | `MissionPlanner_中文版_1.3.9679.3015_加固版4.msi` | — | 中文化 v1.1 + ECU v1.2 + 网口 v1.1 + 遥测监听 v1.3（参数区固定白底） |
 | `rel-2026.11.01` | 2026-11-01 | 首个加固版 | — | 中文化 v1.1 + ECU v1.2 + 网口 v1.1 |
@@ -85,8 +98,9 @@ MissionPlanner（安装目录）
 出包环境固定参数（加固版5 起）：
 
 - `ProductVersion="1.3.9680"` + `<MajorUpgrade AllowSameVersionUpgrades="yes">` —— 保证能直接覆盖旧版安装，不用先卸载
-- 包内 6 个插件与仓库源码 **MD5 逐字节一致**（用 `dark.exe -x` 反编译核对）
+- 包内 12 个插件与仓库源码 **MD5 逐字节一致**（用 `dark.exe -x` 反编译核对）
 - `MissionPlanner.exe.config` 里 9 个自动更新键全部清空（防止装完被拉回英文原版）
+- 包内剔除 `zh-diag.cs`；10 个中文 pdef 装到 `C:\ProgramData\Mission Planner`（只读 + 时间戳锁 2099）
 
 ## 回滚
 
