@@ -1,7 +1,10 @@
-// zh-net.cs —— 飞控网口(NET_*)设置调试插件 v1.0
+// zh-net.cs —— 飞控网口(NET_*)设置调试插件 v1.2
 // 放在「玄云ECU」勾选框右侧；支持 ArduCopter / ArduPlane / ArduRover（NET 参数为公共库，机型无关）
 // 功能：连接后读取 NET 参数 / 四个网口(类型/协议/端口/对端IP)+全局(本机IP/网关/掩码/DHCP) /
 //       修改高亮 / 读取+写入按钮 / 正在通讯网口绿色指示 + 监听窗口（raw socket 需管理员）
+//
+// v1.2 变更：面板标题栏右上角新增「关闭」按钮，点击隐藏面板并同步取消
+//           工具栏「飞控网口」勾选框（避免勾选框状态与实际显示不一致）。
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -21,7 +24,7 @@ namespace ZhNet
     public class ZhNetPlugin : MissionPlanner.Plugin.Plugin
     {
         public override string Name { get { return "ZhNet"; } }
-        public override string Version { get { return "1.1"; } }
+        public override string Version { get { return "1.2"; } }
         public override string Author { get { return "local"; } }
 
         // 勾选框 + 面板
@@ -159,7 +162,21 @@ namespace ZhNet
         void OnNetChecked(object sender, EventArgs e)
         {
             if (chkNet.Checked) ShowPanel();
-            else if (netPanel != null && !netPanel.IsDisposed) netPanel.Visible = false;
+            else HidePanel();
+        }
+
+        void HidePanel()
+        {
+            if (netPanel != null && !netPanel.IsDisposed) netPanel.Visible = false;
+        }
+
+        // 面板右上角「关闭」按钮：隐藏面板 + 同步取消工具栏勾选框。
+        // 必须同步勾选框，否则它仍为选中态，用户要点两次（先取消再勾上）才能重新打开面板。
+        void ClosePanel()
+        {
+            HidePanel();
+            if (chkNet != null && !chkNet.IsDisposed && chkNet.Checked)
+                chkNet.Checked = false;   // 触发 OnNetChecked → HidePanel（无害，重复隐藏）
         }
 
         void ShowPanel()
@@ -221,7 +238,7 @@ namespace ZhNet
 
             int y = 8;
             Label title = new Label();
-            title.Text = "飞控网口设置 v1.1";
+            title.Text = "飞控网口设置 v1.2";
             title.Font = new Font("微软雅黑", 10f, FontStyle.Bold);
             title.AutoSize = true;
             title.Location = new Point(10, y);
@@ -235,6 +252,14 @@ namespace ZhNet
             lblConn.AutoSize = true;
             lblConn.Location = new Point(PW - 150, y - 22);
             p.Controls.Add(lblConn);
+
+            // 标题栏右上角「关闭」：红色调与其它蓝色功能按钮区分，避免误点
+            Button btnClose = MakeButton(p, "关闭", PW - 62, 6, 52, 22, delegate { ClosePanel(); });
+            btnClose.Name = "btnCloseNet";
+            btnClose.Tag = "keep";   // 不让 SetDarkText 把前景刷成黑色
+            btnClose.FlatAppearance.BorderColor = Color.FromArgb(180, 60, 60);
+            btnClose.BackColor = Color.FromArgb(255, 244, 244);
+            btnClose.ForeColor = Color.FromArgb(160, 40, 40);
             y += 4;
 
             // --- 全局区 ---
