@@ -150,6 +150,8 @@ C:\Program Files (x86)\Mission Planner\plugins\
 
 | 日期 | 项目 | 版本 | 说明 |
 |---|---|---|---|
+| 2026-12-15 | MP 中文化 | v1.1 | 修重启后仿真页经纬度框消失 + 仿真卡死：MP 的 Loop 在后台线程，插件所有控件操作改 BeginInvoke 回 UI 线程；zh-sitl-cn 16,369 字节 |
+| 2026-12-15 | MP 中文化 | v1.1 | zh-sitl-local 改走原生「跳过下载」：SITL 页存在时把 cmb_version 设为 Skip Download（同目录 文档\Mission Planner\sitl），BundledPath 仅作后备；6,895 字节 |
 | 2026-12-15 | 发布 | 加固版6 | 安装包 `MissionPlanner_中文版_1.3.9679.3015_加固版6.msi`（216,199,592 字节，SHA256 `7234e5d7…`）；12 插件 + 10 pdef，新增 zh-display-cn / zh-sitl-local / zh-sitl-cn / zh-esc / zh-notch / zh-output；已剔除 zh-diag |
 | 2026-12-15 | MP 中文化 | v1.0 | 起始经纬度框改放到「清除参数」右边（groupBox4 内、chk_wipe.Right+8，随容器 Resize 重定位）；15,004 字节 |
 | 2026-12-15 | MP 中文化 | v1.0 | 仿真页汉化 + 新增起始经纬度设置框：`zh-sitl-cn.cs`（17 控件英文精确替换、cmb_version 只改绘制不改值、反射设 homemarker.Position 并切页恢复）；14,611 字节 |
