@@ -150,10 +150,11 @@ C:\Program Files (x86)\Mission Planner\plugins\
 
 | 日期 | 项目 | 版本 | 说明 |
 |---|---|---|---|
+| 2026-12-15 | 发布 | 加固版6 | 安装包 `MissionPlanner_中文版_1.3.9679.3015_加固版6.msi`（216,199,592 字节，SHA256 `7234e5d7…`）；12 插件 + 10 pdef，新增 zh-display-cn / zh-sitl-local / zh-sitl-cn / zh-esc / zh-notch / zh-output；已剔除 zh-diag |
 | 2026-12-15 | MP 中文化 | v1.0 | 起始经纬度框改放到「清除参数」右边（groupBox4 内、chk_wipe.Right+8，随容器 Resize 重定位）；15,004 字节 |
 | 2026-12-15 | MP 中文化 | v1.0 | 仿真页汉化 + 新增起始经纬度设置框：`zh-sitl-cn.cs`（17 控件英文精确替换、cmb_version 只改绘制不改值、反射设 homemarker.Position 并切页恢复）；14,611 字节 |
 | 2026-12-15 | MP 中文化 | v1.0 | 新模块 SITL 仿真离线本地化：`zh-sitl-local.cs` 反射设 `SITL.BundledPath`（3,090 字节）+ 一键部署 bat 断点续传预置本地 SITL 文件；官方 exe 不动 |
-| 2026-12-13 | MP 中文化 | v1.2 | 修 CS0123：CellMouseEnter 委托是 DataGridViewCellEventHandler（参数 DataGridViewCellEventArgs，非 CellMouse 版），插件此前静默不加载；60,304 字节
+| 2026-12-13 | MP 中文化 | v1.2 | 修 CS0123：CellMouseEnter 委托是 DataGridViewCellEventHandler（参数 DataGridViewCellEventArgs，非 CellMouse 版），插件此前静默不加载；60,304 字节 |
 | 2026-12-13 | MP 中文化 | v1.2 | 悬停全文 + 译名修正：列级 DropDownWidth=620、下拉 ListBox 子类化 WM_MOUSEMOVE 显示全文；VTOL→多旋翼、LOITER→盘旋、TURNS→圈数；60,309 字节 |
 | 2026-12-13 | MP 中文化 | v1.2 | 修航点命令「翻译不全、显示不全」：CmdZh 扩到 251 条（本机 MAVLink.dll 枚举 + XML 并集）、下拉宽度自适应 280~620、单元格悬停显示全文；54,988 字节 |
 | 2026-12-13 | MP 中文化 | v1.2 | 航点命令下拉加「原名（中文）」：OwnerDraw 自绘 62 条 MAV_CMD，只改绘制不改值；42,499 字节 |
