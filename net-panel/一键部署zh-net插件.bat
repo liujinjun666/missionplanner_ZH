@@ -13,7 +13,7 @@ if not exist "C:\Program Files (x86)\Mission Planner\plugins\zh-net.cs" (
 echo [成功] 已复制：
 for %%F in ("C:\Program Files (x86)\Mission Planner\plugins\zh-net.cs") do echo        %%~zF 字节  %%~tF  zh-net.cs
 echo.
-echo 提示：如果“飞控网口”面板原来开着，重启后会重新注入。
+echo 提示：面板右上角有「关闭」按钮；关掉后再开请勾工具栏「飞控网口」。
 echo.
 choice /c YN /n /m "现在自动重启 Mission Planner 吗？(Y=是  N=否，我手动重启) "
 if errorlevel 2 goto :end
