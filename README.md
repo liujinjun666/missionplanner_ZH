@@ -150,7 +150,9 @@ C:\Program Files (x86)\Mission Planner\plugins\
 
 | 日期 | 项目 | 版本 | 说明 |
 |---|---|---|---|
-| 2026-12-17 | MP 中文化 | v1.2 | 修仿真 `already started`：MP 的 `StartSITL()` 只 kill 自己 `simulator` 列表里的进程，MP 重启后列表为空、残留 Ardu* 仍占 5760。v1.2 反射替换四个机型图标的 Click handler，点图标前先清残留 ArduCopter/Plane/Rover/Heli + `WaitForExit(3000)`，并做 6 秒节流防连点；新增 `一键清理SITL残留并重启.bat`；zh-sitl-cn 21,897 字节 |
+| 2026-12-17 | 发布 | 加固版7 | 安装包 `MissionPlanner_中文版_1.3.9679.3015_加固版7.msi`（227,496,522 字节，SHA256 `200b3ce4…`）；修加固版6 的卡死（包内旧插件）+ 离线无效（没打包 SITL）：包内换 zh-sitl-cn v1.3 / local v1.1，**首次打包 43 个 SITL 离线文件（无日志 53MB）到 文档\Mission Planner\sitl\**，别的电脑断网也能仿真；详情见 `发布/发布说明_加固版7.md` |
+| 2026-12-17 | MP 中文化 | v1.3 | zh-sitl-cn 加启动进度窗：点机型图标弹「仿真启动中，请勿重复点击」，检测进程/5760 端口自动关 + 45s 超时兜底，防连点多实例；29,115 字节 |
+| 2026-12-17 | MP 中文化 | v1.2 | 修仿真 `already started`：MP 的 `StartSITL()` 只 kill 自己 `simulator` 列表里的进程，MP 重启后列表为空、残留 Ardu* 仍占 5760。v1.2 反射替换四个机型图标的 Click handler，点图标前先清残留 ArduCopter/Plane/Rover/Heli + `WaitForExit(3000)`，并做 6 秒节流防连点；新增 `一键清理SITL残留并重启.bat`；21,897 字节 |
 | 2026-12-15 | MP 中文化 | v1.1 | 修重启后仿真页经纬度框消失 + 仿真卡死：MP 的 Loop 在后台线程，插件所有控件操作改 BeginInvoke 回 UI 线程；zh-sitl-cn 16,369 字节 |
 | 2026-12-15 | MP 中文化 | v1.1 | zh-sitl-local 改走原生「跳过下载」：SITL 页存在时把 cmb_version 设为 Skip Download（同目录 文档\Mission Planner\sitl），BundledPath 仅作后备；6,895 字节 |
 | 2026-12-15 | 发布 | 加固版6 | 安装包 `MissionPlanner_中文版_1.3.9679.3015_加固版6.msi`（216,199,592 字节，SHA256 `7234e5d7…`）；12 插件 + 10 pdef，新增 zh-display-cn / zh-sitl-local / zh-sitl-cn / zh-esc / zh-notch / zh-output；已剔除 zh-diag |
