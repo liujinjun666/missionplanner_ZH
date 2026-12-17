@@ -1,7 +1,9 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Drawing;
+using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 using System.Windows.Forms;
@@ -16,7 +18,7 @@ namespace ZhSitlCn
     public class ZhSitlCnPlugin : MissionPlanner.Plugin.Plugin
     {
         public override string Name { get { return "ZhSitlCn"; } }
-        public override string Version { get { return "1.1"; } }
+        public override string Version { get { return "1.2"; } }
         public override string Author { get { return "local"; } }
 
         // 控件名 -> "英文原文|中文"（只有当前文本等于英文原文时才替换，保护官方已有中文）
@@ -64,6 +66,13 @@ namespace ZhSitlCn
         double userLat, userLng;
         int pendingRestore;
 
+        // v1.2：图标 Click 前置拦截。MP 的 StartSITL() 只 kill 自己 simulator 列表里的进程，
+        // MP 重启后该列表为空，上次残留 Ardu*.exe 仍占 5760 → 新实例报 "already started"。
+        readonly Dictionary<Control, EventHandler> origIconHandlers = new Dictionary<Control, EventHandler>();
+        readonly Dictionary<Control, EventHandler> hookedIconHandlers = new Dictionary<Control, EventHandler>();
+        DateTime lastLaunch = DateTime.MinValue;
+        const int LaunchCooldownMs = 6000;   // 启动含联网检查+2s连接等待，连点会多实例抢端口
+
         public override bool Init() { return true; }
 
         public override bool Loaded()
@@ -109,6 +118,7 @@ namespace ZhSitlCn
 
             Translate(page);
             HookVersion(page);
+            HookLaunchIcons(page);                    // v1.2：四个机型图标 Click 前置清理 + 节流
             if (!AddHomeBox(page)) return false;      // 经纬度框没挂上就下个 tick 重试
 
             page.VisibleChanged -= OnPageVisible;
@@ -145,6 +155,106 @@ namespace ZhSitlCn
             cb.DrawMode = DrawMode.OwnerDrawFixed;
             cb.DrawItem -= OnDrawVersion;
             cb.DrawItem += OnDrawVersion;
+        }
+
+        // ───────── v1.2 启动防冲突：点机型前清残留 + 节流连点 ─────────
+        // designer.cs 里四个图标都是 Click += new EventHandler(xxx_Click)。
+        // 用反射从 Control.Events(EventHandlerList) 取出 MP 原 handler 暂存，
+        // 换成我们的 OnLaunchIconClick：先杀残留 Ardu*，再节流，最后转发给原 handler。
+        // 只在 UI 线程执行（由 TryHook 调用），与经纬度框同一条线程铁律。
+        void HookLaunchIcons(Control page)
+        {
+            string[] names = { "pictureBoxplane", "pictureBoxrover", "pictureBoxquad", "pictureBoxheli" };
+            foreach (string n in names)
+            {
+                Control c = FindByName(page, n);
+                if (c == null || origIconHandlers.ContainsKey(c)) continue;
+                try
+                {
+                    FieldInfo kf = typeof(Control).GetField("EventClick",
+                        BindingFlags.Static | BindingFlags.NonPublic);
+                    PropertyInfo ep = typeof(Control).GetProperty("Events",
+                        BindingFlags.Instance | BindingFlags.NonPublic);
+                    if (kf == null || ep == null) continue;
+                    object key = kf.GetValue(null);
+                    EventHandlerList list = ep.GetValue(c, null) as EventHandlerList;
+                    if (list == null) continue;
+                    EventHandler orig = list[key] as EventHandler;
+                    if (orig == null) continue;                 // 没挂 Click 就不动，避免误伤
+
+                    EventHandler mine = new EventHandler(OnLaunchIconClick);
+                    list.RemoveHandler(key, orig);
+                    list.AddHandler(key, mine);
+                    hookedIconHandlers[c] = mine;
+                    origIconHandlers[c] = orig;
+                }
+                catch { }
+            }
+        }
+
+        void OnLaunchIconClick(object sender, EventArgs e)
+        {
+            Control c = sender as Control;
+            EventHandler orig = null;
+            if (c == null || !origIconHandlers.TryGetValue(c, out orig)) return;
+
+            // 连点节流：启动过程含联网检查 + 2s 连接等待，连点会让多个实例抢 5760
+            DateTime now = DateTime.Now;
+            if ((now - lastLaunch).TotalMilliseconds < LaunchCooldownMs) return;
+            lastLaunch = now;
+
+            try { KillSitlProcesses(); }
+            catch { }
+
+            if (orig != null) orig(sender, e);          // 交回 MP 原 pictureBox*_Click
+        }
+
+        // 清掉所有上次残留的 SITL 进程（含 MP 自己 simulator 列表之外的孤儿进程）。
+        // p.Kill() 后必须 WaitForExit，否则 5760 还没释放，新进程照样 "already started"。
+        void KillSitlProcesses()
+        {
+            string[] names = { "ArduCopter", "ArduPlane", "ArduRover", "ArduHeli" };
+            foreach (string name in names)
+            {
+                Process[] ps = Process.GetProcessesByName(name);
+                foreach (Process p in ps)
+                {
+                    try { p.Kill(); p.WaitForExit(3000); }
+                    catch { }
+                    finally { p.Dispose(); }
+                }
+            }
+        }
+
+        // 插件退出时还原原 handler，避免 MP 退出流程里再触发图标点击时错位
+        void RestoreLaunchIcons()
+        {
+            try
+            {
+                FieldInfo kf = typeof(Control).GetField("EventClick",
+                    BindingFlags.Static | BindingFlags.NonPublic);
+                PropertyInfo ep = typeof(Control).GetProperty("Events",
+                    BindingFlags.Instance | BindingFlags.NonPublic);
+                if (kf == null || ep == null) return;
+                object key = kf.GetValue(null);
+                foreach (KeyValuePair<Control, EventHandler> kv in hookedIconHandlers)
+                {
+                    try
+                    {
+                        if (kv.Key == null || kv.Key.IsDisposed) continue;
+                        EventHandlerList list = ep.GetValue(kv.Key, null) as EventHandlerList;
+                        if (list == null) continue;
+                        if (kv.Value != null) list.RemoveHandler(key, kv.Value);
+                        EventHandler orig;
+                        if (origIconHandlers.TryGetValue(kv.Key, out orig) && orig != null)
+                            list.AddHandler(key, orig);
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+            hookedIconHandlers.Clear();
+            origIconHandlers.Clear();
         }
 
         void OnDrawVersion(object sender, DrawItemEventArgs e)
@@ -420,6 +530,7 @@ namespace ZhSitlCn
             try
             {
                 if (themeTimer != null) { themeTimer.Stop(); themeTimer.Dispose(); themeTimer = null; }
+                RestoreLaunchIcons();
             }
             catch { }
             return true;
