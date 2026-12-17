@@ -18,7 +18,7 @@ namespace ZhSitlCn
     public class ZhSitlCnPlugin : MissionPlanner.Plugin.Plugin
     {
         public override string Name { get { return "ZhSitlCn"; } }
-        public override string Version { get { return "1.4"; } }
+        public override string Version { get { return "1.5"; } }
         public override string Author { get { return "local"; } }
 
         // 控件名 -> "英文原文|中文"（只有当前文本等于英文原文时才替换，保护官方已有中文）
@@ -66,14 +66,18 @@ namespace ZhSitlCn
         double userLat, userLng;
         int pendingRestore;
 
-        // v1.4：图标 Click 前置拦截。MP 的 StartSITL() 只 kill 自己 simulator 列表里的进程，
+        // v1.5：起始经纬度持久化。存到 文档\Mission Planner\zh_sitl_home.txt，
+        // 重启 MP 后自动读回并应用，不再回退到 MP 自己的 home 值。
+        string posFile;
+
+        // v1.5：图标 Click 前置拦截。MP 的 StartSITL() 只 kill 自己 simulator 列表里的进程，
         // MP 重启后该列表为空，上次残留 Ardu*.exe 仍占 5760 → 新实例报 "already started"。
         readonly Dictionary<Control, EventHandler> origIconHandlers = new Dictionary<Control, EventHandler>();
         readonly Dictionary<Control, EventHandler> hookedIconHandlers = new Dictionary<Control, EventHandler>();
         DateTime lastLaunch = DateTime.MinValue;
         const int LaunchCooldownMs = 6000;   // 启动含联网检查+2s连接等待，连点会多实例抢端口
 
-        // v1.4：启动进度提示窗口，告诉用户"仿真正在后台启动，请勿重复点击"
+        // v1.5：启动进度提示窗口，告诉用户"仿真正在后台启动，请勿重复点击"
         Form progressForm;
         Label progressLabel;
         Timer progressTimer;
@@ -126,7 +130,7 @@ namespace ZhSitlCn
 
             Translate(page);
             HookVersion(page);
-            HookLaunchIcons(page);                    // v1.4：四个机型图标 Click 前置清理 + 节流 + 进度提示
+            HookLaunchIcons(page);                    // v1.5：四个机型图标 Click 前置清理 + 节流 + 进度提示
             if (!AddHomeBox(page)) return false;      // 经纬度框没挂上就下个 tick 重试
 
             page.VisibleChanged -= OnPageVisible;
@@ -165,7 +169,7 @@ namespace ZhSitlCn
             cb.DrawItem += OnDrawVersion;
         }
 
-        // ───────── v1.4 启动防冲突：点机型前清残留 + 节流连点 + 进度提示 ─────────
+        // ───────── v1.5 启动防冲突：点机型前清残留 + 节流连点 + 进度提示 ─────────
         // designer.cs 里四个图标都是 Click += new EventHandler(xxx_Click)。
         // 用反射从 Control.Events(EventHandlerList) 取出 MP 原 handler 暂存，
         // 换成我们的 OnLaunchIconClick：先杀残留 Ardu*，再节流，最后转发给原 handler。
@@ -214,13 +218,13 @@ namespace ZhSitlCn
             try { KillSitlProcesses(); }
             catch { }
 
-            // v1.4：先弹进度提示，让用户知道"后台正在启动，别再点"，再交回 MP 原 handler
+            // v1.5：先弹进度提示，让用户知道"后台正在启动，别再点"，再交回 MP 原 handler
             ShowProgress();
 
             if (orig != null) orig(sender, e);          // 交回 MP 原 pictureBox*_Click
         }
 
-        // ───────── v1.4 启动进度提示窗口 ─────────
+        // ───────── v1.5 启动进度提示窗口 ─────────
         // MP 启动 SITL 要联网检查 + 2s 连接等待，期间界面没反馈，用户会以为没点上而连点。
         // 独立 Form 非模态显示，Timer 在 UI 线程轮询：进程起来/端口通 → 自动关；超时给提示。
         void ShowProgress()
@@ -497,7 +501,18 @@ namespace ZhSitlCn
             gb4.Resize += OnGbResize;
 
             ApplyTheme();
-            FillFromMarker();
+            // v1.5：优先读保存的经纬度；没有保存记录才用 MP 默认 home 值
+            if (LoadSavedPos())
+            {
+                txtLat.Text = userLat.ToString("0.0000000", CultureInfo.InvariantCulture);
+                txtLng.Text = userLng.ToString("0.0000000", CultureInfo.InvariantCulture);
+                ApplyPos(userLat, userLng);
+                pendingRestore = 3;   // Activate() 会重置 homemarker，稍后静默恢复
+            }
+            else
+            {
+                FillFromMarker();
+            }
             return true;
         }
 
@@ -515,6 +530,58 @@ namespace ZhSitlCn
         void OnGbResize(object sender, EventArgs e)
         {
             try { PlaceHomeBox((Control)sender); }
+            catch { }
+        }
+
+        // ───────── v1.5 经纬度持久化 ─────────
+        // 存到 文档\Mission Planner\zh_sitl_home.txt，重启 MP 自动读回。
+        // 用 MP 自己的用户目录（Settings.GetUserDataDirectory 的 Windows 值），与 config.xml 同处。
+        string PosFilePath()
+        {
+            try
+            {
+                string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+                return System.IO.Path.Combine(docs, "Mission Planner", "zh_sitl_home.txt");
+            }
+            catch { return null; }
+        }
+
+        bool LoadSavedPos()
+        {
+            try
+            {
+                string pf = PosFilePath();
+                if (pf == null || !System.IO.File.Exists(pf)) return false;
+                string[] lines = System.IO.File.ReadAllLines(pf);
+                double la, lo;
+                if (lines.Length < 2 ||
+                    !double.TryParse(lines[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out la) ||
+                    !double.TryParse(lines[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out lo) ||
+                    la < -90 || la > 90 || lo < -180 || lo > 180)
+                    return false;
+                userLat = la;
+                userLng = lo;
+                hasUserPos = true;
+                txtLat.Text = la.ToString("0.0000000", CultureInfo.InvariantCulture);
+                txtLng.Text = lo.ToString("0.0000000", CultureInfo.InvariantCulture);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        void SavePos(double lat, double lng)
+        {
+            try
+            {
+                string pf = PosFilePath();
+                if (pf == null) return;
+                System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(pf));
+                string[] lines = {
+                    lat.ToString("0.0000000", CultureInfo.InvariantCulture),
+                    lng.ToString("0.0000000", CultureInfo.InvariantCulture)
+                };
+                System.IO.File.WriteAllLines(pf, lines);
+            }
             catch { }
         }
 
@@ -563,6 +630,7 @@ namespace ZhSitlCn
             userLng = lng;
             pendingRestore = 0;
             ApplyPos(lat, lng);
+            SavePos(lat, lng);          // v1.5：持久化，重启 MP 后自动读回
         }
 
         // 只改地图标记 Position：BuildHomeLocation(markeroverlay.Markers[0].Position) 直接用它
