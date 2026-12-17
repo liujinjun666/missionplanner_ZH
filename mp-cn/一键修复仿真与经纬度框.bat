@@ -16,7 +16,7 @@ copy /Y "%~dp0zh-sitl-local.cs" "%PLG%\zh-sitl-local.cs" >nul
 if errorlevel 1 goto :FAIL
 echo.
 echo        已复制（目标字节数 / 修改时间）：
-for %%F in ("%PLG%\zh-sitl-cn.cs") do echo          zh-sitl-cn.cs    %%~zF 字节  %%~tF   (应为 16369)
+for %%F in ("%PLG%\zh-sitl-cn.cs") do echo          zh-sitl-cn.cs    %%~zF 字节  %%~tF   (应为 21897)
 for %%F in ("%PLG%\zh-sitl-local.cs") do echo          zh-sitl-local.cs %%~zF 字节  %%~tF   (应为 6895)
 echo.
 echo [2/3] 本机仿真目录 文档\Mission Planner\sitl 已有 SITL 文件时，
@@ -41,7 +41,8 @@ start "" "C:\Program Files (x86)\Mission Planner\MissionPlanner.exe"
 echo.
 echo 完成。启动后点「模拟」页验证：
 echo   1. 「清除参数」右边应出现「起始经纬度（仿真起点）」设置框（纬度/经度/应用）
-echo   2. 固件版本下拉应显示「跳过下载」；点一个机型图标即可本地启动仿真
+echo   2. 固件版本下拉应显示「跳过下载」；只点一个机型图标，插件会先清残留进程再启动
+echo      （v1.2 已防连点/残留导致的 "already started"；点一次后请等 6 秒再点其它机型）
 echo   3. 若仍有问题看 C:\ProgramData\Mission Planner\zh_plugin_errors.txt
 echo.
 pause
