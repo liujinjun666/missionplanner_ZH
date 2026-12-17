@@ -5,7 +5,6 @@ using System.ComponentModel;
 using System.Drawing;
 using System.Diagnostics;
 using System.Globalization;
-using System.Net.Sockets;
 using System.Reflection;
 using System.Windows.Forms;
 
@@ -19,7 +18,7 @@ namespace ZhSitlCn
     public class ZhSitlCnPlugin : MissionPlanner.Plugin.Plugin
     {
         public override string Name { get { return "ZhSitlCn"; } }
-        public override string Version { get { return "1.3"; } }
+        public override string Version { get { return "1.4"; } }
         public override string Author { get { return "local"; } }
 
         // 控件名 -> "英文原文|中文"（只有当前文本等于英文原文时才替换，保护官方已有中文）
@@ -67,14 +66,14 @@ namespace ZhSitlCn
         double userLat, userLng;
         int pendingRestore;
 
-        // v1.3：图标 Click 前置拦截。MP 的 StartSITL() 只 kill 自己 simulator 列表里的进程，
+        // v1.4：图标 Click 前置拦截。MP 的 StartSITL() 只 kill 自己 simulator 列表里的进程，
         // MP 重启后该列表为空，上次残留 Ardu*.exe 仍占 5760 → 新实例报 "already started"。
         readonly Dictionary<Control, EventHandler> origIconHandlers = new Dictionary<Control, EventHandler>();
         readonly Dictionary<Control, EventHandler> hookedIconHandlers = new Dictionary<Control, EventHandler>();
         DateTime lastLaunch = DateTime.MinValue;
         const int LaunchCooldownMs = 6000;   // 启动含联网检查+2s连接等待，连点会多实例抢端口
 
-        // v1.3：启动进度提示窗口，告诉用户"仿真正在后台启动，请勿重复点击"
+        // v1.4：启动进度提示窗口，告诉用户"仿真正在后台启动，请勿重复点击"
         Form progressForm;
         Label progressLabel;
         Timer progressTimer;
@@ -127,7 +126,7 @@ namespace ZhSitlCn
 
             Translate(page);
             HookVersion(page);
-            HookLaunchIcons(page);                    // v1.3：四个机型图标 Click 前置清理 + 节流 + 进度提示
+            HookLaunchIcons(page);                    // v1.4：四个机型图标 Click 前置清理 + 节流 + 进度提示
             if (!AddHomeBox(page)) return false;      // 经纬度框没挂上就下个 tick 重试
 
             page.VisibleChanged -= OnPageVisible;
@@ -166,7 +165,7 @@ namespace ZhSitlCn
             cb.DrawItem += OnDrawVersion;
         }
 
-        // ───────── v1.3 启动防冲突：点机型前清残留 + 节流连点 + 进度提示 ─────────
+        // ───────── v1.4 启动防冲突：点机型前清残留 + 节流连点 + 进度提示 ─────────
         // designer.cs 里四个图标都是 Click += new EventHandler(xxx_Click)。
         // 用反射从 Control.Events(EventHandlerList) 取出 MP 原 handler 暂存，
         // 换成我们的 OnLaunchIconClick：先杀残留 Ardu*，再节流，最后转发给原 handler。
@@ -215,13 +214,13 @@ namespace ZhSitlCn
             try { KillSitlProcesses(); }
             catch { }
 
-            // v1.3：先弹进度提示，让用户知道"后台正在启动，别再点"，再交回 MP 原 handler
+            // v1.4：先弹进度提示，让用户知道"后台正在启动，别再点"，再交回 MP 原 handler
             ShowProgress();
 
             if (orig != null) orig(sender, e);          // 交回 MP 原 pictureBox*_Click
         }
 
-        // ───────── v1.3 启动进度提示窗口 ─────────
+        // ───────── v1.4 启动进度提示窗口 ─────────
         // MP 启动 SITL 要联网检查 + 2s 连接等待，期间界面没反馈，用户会以为没点上而连点。
         // 独立 Form 非模态显示，Timer 在 UI 线程轮询：进程起来/端口通 → 自动关；超时给提示。
         void ShowProgress()
@@ -304,11 +303,13 @@ namespace ZhSitlCn
 
                 if (!progressClosing)
                 {
+                    // v1.4：只检测进程，**绝不连接 5760**！
+                    // SITL 的 tcp:0 只接受单个 GCS 客户端，旧版用 TcpClient 探测端口会抢占
+                    // MP 自己的连接 → 报"无法连接到SITL实例"。进程起来即视为启动成功。
                     bool proc = SitlProcessRunning();
-                    bool port = PortListening(5760);
-                    if (proc || port)
+                    if (proc)
                     {
-                        // 进程或端口起来了 → 提示即将关闭，给 1.4s 让用户看到"已启动"
+                        // 进程起来了 → 提示即将关闭，给 1.4s 让用户看到"已启动"
                         progressClosing = true;
                         progressStart = DateTime.Now;
                         if (progressLabel != null) progressLabel.Text = "仿真已启动，正在连接…";
@@ -341,21 +342,6 @@ namespace ZhSitlCn
                 catch { }
             }
             return false;
-        }
-
-        bool PortListening(int port)
-        {
-            try
-            {
-                using (TcpClient c = new TcpClient())
-                {
-                    IAsyncResult r = c.BeginConnect("127.0.0.1", port, null, null);
-                    bool ok = r.AsyncWaitHandle.WaitOne(150);
-                    if (ok) c.EndConnect(r);
-                    return ok && c.Connected;
-                }
-            }
-            catch { return false; }
         }
 
         void CloseProgress()
