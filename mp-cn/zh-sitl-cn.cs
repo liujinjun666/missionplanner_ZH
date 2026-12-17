@@ -5,6 +5,7 @@ using System.ComponentModel;
 using System.Drawing;
 using System.Diagnostics;
 using System.Globalization;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Windows.Forms;
 
@@ -18,7 +19,7 @@ namespace ZhSitlCn
     public class ZhSitlCnPlugin : MissionPlanner.Plugin.Plugin
     {
         public override string Name { get { return "ZhSitlCn"; } }
-        public override string Version { get { return "1.2"; } }
+        public override string Version { get { return "1.3"; } }
         public override string Author { get { return "local"; } }
 
         // 控件名 -> "英文原文|中文"（只有当前文本等于英文原文时才替换，保护官方已有中文）
@@ -66,12 +67,20 @@ namespace ZhSitlCn
         double userLat, userLng;
         int pendingRestore;
 
-        // v1.2：图标 Click 前置拦截。MP 的 StartSITL() 只 kill 自己 simulator 列表里的进程，
+        // v1.3：图标 Click 前置拦截。MP 的 StartSITL() 只 kill 自己 simulator 列表里的进程，
         // MP 重启后该列表为空，上次残留 Ardu*.exe 仍占 5760 → 新实例报 "already started"。
         readonly Dictionary<Control, EventHandler> origIconHandlers = new Dictionary<Control, EventHandler>();
         readonly Dictionary<Control, EventHandler> hookedIconHandlers = new Dictionary<Control, EventHandler>();
         DateTime lastLaunch = DateTime.MinValue;
         const int LaunchCooldownMs = 6000;   // 启动含联网检查+2s连接等待，连点会多实例抢端口
+
+        // v1.3：启动进度提示窗口，告诉用户"仿真正在后台启动，请勿重复点击"
+        Form progressForm;
+        Label progressLabel;
+        Timer progressTimer;
+        DateTime progressStart;
+        bool progressClosing;
+        const int ProgressMaxMs = 45000;     // 最长等 45s，之后提示可关闭，绝不永久挂住
 
         public override bool Init() { return true; }
 
@@ -118,7 +127,7 @@ namespace ZhSitlCn
 
             Translate(page);
             HookVersion(page);
-            HookLaunchIcons(page);                    // v1.2：四个机型图标 Click 前置清理 + 节流
+            HookLaunchIcons(page);                    // v1.3：四个机型图标 Click 前置清理 + 节流 + 进度提示
             if (!AddHomeBox(page)) return false;      // 经纬度框没挂上就下个 tick 重试
 
             page.VisibleChanged -= OnPageVisible;
@@ -157,7 +166,7 @@ namespace ZhSitlCn
             cb.DrawItem += OnDrawVersion;
         }
 
-        // ───────── v1.2 启动防冲突：点机型前清残留 + 节流连点 ─────────
+        // ───────── v1.3 启动防冲突：点机型前清残留 + 节流连点 + 进度提示 ─────────
         // designer.cs 里四个图标都是 Click += new EventHandler(xxx_Click)。
         // 用反射从 Control.Events(EventHandlerList) 取出 MP 原 handler 暂存，
         // 换成我们的 OnLaunchIconClick：先杀残留 Ardu*，再节流，最后转发给原 handler。
@@ -206,7 +215,164 @@ namespace ZhSitlCn
             try { KillSitlProcesses(); }
             catch { }
 
+            // v1.3：先弹进度提示，让用户知道"后台正在启动，别再点"，再交回 MP 原 handler
+            ShowProgress();
+
             if (orig != null) orig(sender, e);          // 交回 MP 原 pictureBox*_Click
+        }
+
+        // ───────── v1.3 启动进度提示窗口 ─────────
+        // MP 启动 SITL 要联网检查 + 2s 连接等待，期间界面没反馈，用户会以为没点上而连点。
+        // 独立 Form 非模态显示，Timer 在 UI 线程轮询：进程起来/端口通 → 自动关；超时给提示。
+        void ShowProgress()
+        {
+            try
+            {
+                Control mf = Host.MainForm;
+                if (mf == null || mf.IsDisposed) return;
+
+                if (progressForm != null && !progressForm.IsDisposed)
+                {
+                    // 已在显示：只把文案和计时刷新一下，不重复开窗
+                    progressStart = DateTime.Now;
+                    progressClosing = false;
+                    if (progressLabel != null) progressLabel.Text = "仿真正在后台启动，请稍候…";
+                    try { progressForm.Activate(); } catch { }
+                    return;
+                }
+
+                progressForm = new Form();
+                progressForm.Text = "仿真启动中";
+                progressForm.FormBorderStyle = FormBorderStyle.FixedToolWindow;
+                progressForm.StartPosition = FormStartPosition.CenterParent;
+                progressForm.Size = new Size(340, 132);
+                progressForm.ControlBox = false;         // 不允许用户点 X，靠自动关闭，避免误关后仍连点
+                progressForm.ShowInTaskbar = false;
+                progressForm.TopMost = true;
+
+                Color bg = Color.FromArgb(45, 45, 48), fg = Color.White;
+                try { bg = mf.BackColor; fg = mf.ForeColor; } catch { }
+                progressForm.BackColor = bg;
+                progressForm.ForeColor = fg;
+
+                Label title = new Label();
+                title.Text = "正在启动仿真，请稍候…";
+                title.AutoSize = false;
+                title.Bounds = new Rectangle(14, 14, 312, 22);
+                title.Font = new Font(title.Font, FontStyle.Bold);
+                title.ForeColor = fg;
+
+                progressLabel = new Label();
+                progressLabel.Text = "仿真正在后台启动，请勿重复点击机型图标";
+                progressLabel.AutoSize = false;
+                progressLabel.Bounds = new Rectangle(14, 42, 312, 34);
+                progressLabel.ForeColor = fg;
+
+                Label hint = new Label();
+                hint.Text = "启动完成后本窗口会自动关闭";
+                hint.AutoSize = false;
+                hint.Bounds = new Rectangle(14, 80, 312, 18);
+                hint.ForeColor = fg;
+
+                progressForm.Controls.Add(title);
+                progressForm.Controls.Add(progressLabel);
+                progressForm.Controls.Add(hint);
+
+                progressStart = DateTime.Now;
+                progressClosing = false;
+
+                if (progressTimer == null)
+                {
+                    progressTimer = new Timer();
+                    progressTimer.Interval = 700;
+                    progressTimer.Tick += OnProgressTick;
+                }
+                progressTimer.Start();
+
+                try { progressForm.Show(mf); }
+                catch { progressForm.Show(); }
+            }
+            catch { }
+        }
+
+        void OnProgressTick(object sender, EventArgs e)
+        {
+            try
+            {
+                if (progressForm == null || progressForm.IsDisposed) { CloseProgress(); return; }
+                int elapsed = (int)(DateTime.Now - progressStart).TotalMilliseconds;
+
+                if (!progressClosing)
+                {
+                    bool proc = SitlProcessRunning();
+                    bool port = PortListening(5760);
+                    if (proc || port)
+                    {
+                        // 进程或端口起来了 → 提示即将关闭，给 1.4s 让用户看到"已启动"
+                        progressClosing = true;
+                        progressStart = DateTime.Now;
+                        if (progressLabel != null) progressLabel.Text = "仿真已启动，正在连接…";
+                        return;
+                    }
+                    if (elapsed >= ProgressMaxMs)
+                    {
+                        // 超时：不永久挂住，提示后可关
+                        progressClosing = true;
+                        progressStart = DateTime.Now;
+                        if (progressLabel != null)
+                            progressLabel.Text = "启动较慢，请检查本地 SITL 文件或网络。\n本窗口即将关闭。";
+                    }
+                }
+                else
+                {
+                    // 关闭态停留 1.4s 后收掉窗口
+                    if ((DateTime.Now - progressStart).TotalMilliseconds >= 1400) CloseProgress();
+                }
+            }
+            catch { CloseProgress(); }
+        }
+
+        bool SitlProcessRunning()
+        {
+            string[] names = { "ArduCopter", "ArduPlane", "ArduRover", "ArduHeli" };
+            foreach (string name in names)
+            {
+                try { if (Process.GetProcessesByName(name).Length > 0) return true; }
+                catch { }
+            }
+            return false;
+        }
+
+        bool PortListening(int port)
+        {
+            try
+            {
+                using (TcpClient c = new TcpClient())
+                {
+                    IAsyncResult r = c.BeginConnect("127.0.0.1", port, null, null);
+                    bool ok = r.AsyncWaitHandle.WaitOne(150);
+                    if (ok) c.EndConnect(r);
+                    return ok && c.Connected;
+                }
+            }
+            catch { return false; }
+        }
+
+        void CloseProgress()
+        {
+            try { if (progressTimer != null) progressTimer.Stop(); } catch { }
+            try
+            {
+                if (progressForm != null && !progressForm.IsDisposed)
+                {
+                    if (progressForm.InvokeRequired)
+                        progressForm.BeginInvoke((Action)(() => { try { progressForm.Close(); progressForm.Dispose(); } catch { } }));
+                    else { progressForm.Close(); progressForm.Dispose(); }
+                }
+            }
+            catch { }
+            progressForm = null;
+            progressLabel = null;
         }
 
         // 清掉所有上次残留的 SITL 进程（含 MP 自己 simulator 列表之外的孤儿进程）。
@@ -530,6 +696,8 @@ namespace ZhSitlCn
             try
             {
                 if (themeTimer != null) { themeTimer.Stop(); themeTimer.Dispose(); themeTimer = null; }
+                if (progressTimer != null) { progressTimer.Stop(); progressTimer.Dispose(); progressTimer = null; }
+                if (progressForm != null && !progressForm.IsDisposed) { progressForm.Close(); progressForm.Dispose(); progressForm = null; }
                 RestoreLaunchIcons();
             }
             catch { }
