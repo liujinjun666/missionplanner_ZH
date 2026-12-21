@@ -1,10 +1,13 @@
-// zh-net.cs —— 飞控网口(NET_*)设置调试插件 v1.2
+// zh-net.cs —— 飞控网口(NET_*)设置调试插件 v1.3
 // 放在「玄云ECU」勾选框右侧；支持 ArduCopter / ArduPlane / ArduRover（NET 参数为公共库，机型无关）
 // 功能：连接后读取 NET 参数 / 四个网口(类型/协议/端口/对端IP)+全局(本机IP/网关/掩码/DHCP) /
 //       修改高亮 / 读取+写入按钮 / 正在通讯网口绿色指示 + 监听窗口（raw socket 需管理员）
 //
 // v1.2 变更：面板标题栏右上角新增「关闭」按钮，点击隐藏面板并同步取消
 //           工具栏「飞控网口」勾选框（避免勾选框状态与实际显示不一致）。
+// v1.3 变更：控件 UI 统一到 MP 原生深色主题（按钮黄绿渐变+深绿边+近黑字，
+//           输入框深灰块+主题前景，面板取主窗口底色），与 zh-notch/zh-output/zh-esc 一致；
+//           200ms 常驻主题校正（MP 会周期性回刷子控件），监听窗口同步统一。
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -16,6 +19,7 @@ using System.Text;
 using System.Windows.Forms;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Threading;
 using MissionPlanner;
 
@@ -24,7 +28,7 @@ namespace ZhNet
     public class ZhNetPlugin : MissionPlanner.Plugin.Plugin
     {
         public override string Name { get { return "ZhNet"; } }
-        public override string Version { get { return "1.2"; } }
+        public override string Version { get { return "1.3"; } }
         public override string Author { get { return "local"; } }
 
         // 勾选框 + 面板
@@ -41,6 +45,19 @@ namespace ZhNet
 
         // 网口卡
         readonly List<PortCard> cards = new List<PortCard>();
+
+        // ───────── MP 原生主题配色（与 zh-notch / zh-output / zh-esc 一致） ─────────
+        static readonly Color MP_BTN_TOP  = Color.FromArgb(201, 224, 142);  // 按钮渐变浅端
+        static readonly Color MP_BTN_BOT  = Color.FromArgb(150, 194, 35);   // 按钮渐变深端
+        static readonly Color MP_BTN_EDGE = Color.FromArgb(64, 87, 4);      // 深绿边框
+        static readonly Color MP_BTN_TEXT = Color.FromArgb(20, 24, 10);     // 按钮近黑字
+        static readonly Color MP_FIELD    = Color.FromArgb(67, 68, 69);     // 输入框深灰块
+        static readonly Color MP_BTN_OFF  = Color.FromArgb(88, 90, 86);      // 禁用按钮
+        static readonly Color MP_DIRTY    = Color.FromArgb(112, 96, 42);     // 未写入高亮（深琥珀）
+        static readonly Color MP_OK       = Color.FromArgb(110, 225, 145);   // 通讯中亮绿
+        static readonly Font FONT_BTN = new Font("微软雅黑", 9f);
+        static Bitmap mpBtnBg;   // 所有按钮共享一张 1×32 渐变图，避免逐控件重建 GDI 对象
+        Color themeBg = Color.White, themeFore = Color.Black, themeSub = Color.FromArgb(90, 90, 90);
 
         // 参数快照（读取时的飞控值）
         Dictionary<string, double> snap = new Dictionary<string, double>();
@@ -63,7 +80,7 @@ namespace ZhNet
 
         public override bool Loaded()
         {
-            loopratehz = 2;   // 2Hz：注入勾选框 + 通讯状态刷新
+            loopratehz = 2;   // 2Hz（UI 线程）：注入勾选框 + 主题校正 + 通讯状态刷新
             try
             {
                 // 诊断标记：能编译加载就会写此文件
@@ -81,9 +98,9 @@ namespace ZhNet
                 Control mf = Host.MainForm;
                 if (mf == null || mf.IsDisposed) return true;
                 if (mf.InvokeRequired)
-                    mf.BeginInvoke((Action)delegate { EnsureUI(); UpdateActive(); });
+                    mf.BeginInvoke((Action)delegate { EnsureUI(); ApplyTheme(); UpdateActive(); });
                 else
-                { EnsureUI(); UpdateActive(); }
+                { EnsureUI(); ApplyTheme(); UpdateActive(); }
             }
             catch { }
             return true;
@@ -228,17 +245,19 @@ namespace ZhNet
 
         Panel BuildPanel()
         {
+            ComputeTheme();
             Panel p = new Panel();
             p.Name = "netPanel";
             p.BorderStyle = BorderStyle.FixedSingle;
-            p.BackColor = Color.White;
+            p.BackColor = themeBg;
+            p.ForeColor = themeFore;
             p.MouseDown += OnPanelMouseDown;
             p.MouseMove += OnPanelMouseMove;
             p.MouseUp += OnPanelMouseUp;
 
             int y = 8;
             Label title = new Label();
-            title.Text = "飞控网口设置 v1.2";
+            title.Text = "飞控网口设置 v1.3";
             title.Font = new Font("微软雅黑", 10f, FontStyle.Bold);
             title.AutoSize = true;
             title.Location = new Point(10, y);
@@ -247,19 +266,15 @@ namespace ZhNet
 
             lblConn = new Label();
             lblConn.Text = "● 未连接";
-            lblConn.ForeColor = Color.Gray;
+            lblConn.ForeColor = themeSub;
             lblConn.Tag = "keep";
             lblConn.AutoSize = true;
             lblConn.Location = new Point(PW - 150, y - 22);
             p.Controls.Add(lblConn);
 
-            // 标题栏右上角「关闭」：红色调与其它蓝色功能按钮区分，避免误点
+            // 标题栏右上角「关闭」：与其它按钮同款 MP 原生样式，靠位置区分
             Button btnClose = MakeButton(p, "关闭", PW - 62, 6, 52, 22, delegate { ClosePanel(); });
             btnClose.Name = "btnCloseNet";
-            btnClose.Tag = "keep";   // 不让 SetDarkText 把前景刷成黑色
-            btnClose.FlatAppearance.BorderColor = Color.FromArgb(180, 60, 60);
-            btnClose.BackColor = Color.FromArgb(255, 244, 244);
-            btnClose.ForeColor = Color.FromArgb(160, 40, 40);
             y += 4;
 
             // --- 全局区 ---
@@ -320,7 +335,7 @@ namespace ZhNet
 
             lblMac = new Label();
             lblMac.Text = "MAC：—（只读）";
-            lblMac.ForeColor = Color.Gray;
+            lblMac.ForeColor = themeSub;
             lblMac.Tag = "keep";
             lblMac.AutoSize = true;
             lblMac.Location = new Point(10, y);
@@ -344,8 +359,8 @@ namespace ZhNet
             y += 32;
 
             lblStatus = new Label();
-            lblStatus.Text = "连接后自动读取；黄色底=已修改未写入";
-            lblStatus.ForeColor = Color.FromArgb(96, 96, 96);
+            lblStatus.Text = "连接后自动读取；琥珀底=已修改未写入";
+            lblStatus.ForeColor = themeSub;
             lblStatus.Tag = "keep";
             lblStatus.AutoSize = true;
             lblStatus.Location = new Point(10, y);
@@ -362,32 +377,133 @@ namespace ZhNet
                 }
 
             p.Size = new Size(PW, y + 8);
-            SetDarkText(p);   // 白底面板：统一黑色文字，避免深色主题把文字刷成白色而看不见
+            netPanel = p;
+            ApplyTheme();
             return p;
         }
 
-        // 递归把控件文字改成黑色；Tag="keep" 的控件保留自己的前景色
-        static void SetDarkText(Control root)
+        // ───────── 主题：MP 原生控件外观 + 常驻校正 ─────────
+        // MP 会周期性回刷子控件（前景/容器底色刷白），只在创建时设一次必然失效。
+        static Bitmap MpBtnBg()
         {
-            foreach (Control c in root.Controls)
+            if (mpBtnBg != null) return mpBtnBg;
+            Bitmap bmp = new Bitmap(1, 32);
+            try
             {
-                bool keep = "keep".Equals(c.Tag);
-                if (!keep &&
-                    (c is Label || c is CheckBox || c is ComboBox || c is TextBox ||
-                     c is NumericUpDown || c is Button || c is RadioButton || c is RichTextBox))
-                    c.ForeColor = Color.Black;
-                if (c.HasChildren) SetDarkText(c);
+                using (Graphics g = Graphics.FromImage(bmp))
+                using (LinearGradientBrush br = new LinearGradientBrush(
+                    new Rectangle(0, 0, 1, 32), MP_BTN_TOP, MP_BTN_BOT, LinearGradientMode.Vertical))
+                    g.FillRectangle(br, 0, 0, 1, 32);
+            }
+            catch { }
+            mpBtnBg = bmp;
+            return bmp;
+        }
+
+        void ComputeTheme()
+        {
+            Color b = Color.White;
+            try
+            {
+                Form mf = Host.MainForm as Form;
+                if (mf != null && !mf.IsDisposed) b = mf.BackColor;
+            }
+            catch { }
+            int lum = (b.R * 299 + b.G * 587 + b.B * 114) / 1000;
+            themeBg = b;   // 直接用 MP 主窗口底色，不自造灰阶
+            if (lum < 110)
+            {
+                themeFore = Color.FromArgb(236, 236, 238);
+                themeSub = Color.FromArgb(186, 190, 198);
+            }
+            else
+            {
+                themeFore = Color.FromArgb(27, 27, 31);
+                themeSub = Color.FromArgb(92, 92, 102);
             }
         }
 
-        // 把下拉框放进 1px 灰边框容器，实现常显边框
+        // 按钮：黄绿渐变实心块 + 深绿边 + 近黑字（MP 原生动作按钮外观）
+        static void StyleMpButton(Button b, Color sub)
+        {
+            b.FlatStyle = FlatStyle.Flat;
+            b.FlatAppearance.BorderSize = 1;
+            b.FlatAppearance.BorderColor = MP_BTN_EDGE;
+            b.Font = FONT_BTN;
+            if (!b.Enabled)
+            {
+                b.BackgroundImage = null;
+                b.BackColor = MP_BTN_OFF;
+                b.ForeColor = sub;
+                return;
+            }
+            Bitmap bg = MpBtnBg();
+            if (!object.ReferenceEquals(b.BackgroundImage, bg)) b.BackgroundImage = bg;
+            b.BackgroundImageLayout = ImageLayout.Stretch;
+            b.BackColor = MP_BTN_BOT;   // 渐变图未覆盖时的兜底
+            b.ForeColor = MP_BTN_TEXT;
+        }
+
+        void ApplyTheme()
+        {
+            ComputeTheme();
+            if (netPanel == null || netPanel.IsDisposed) return;
+            netPanel.BackColor = themeBg;
+            netPanel.ForeColor = themeFore;
+            StyleTree(netPanel);
+            if (lblMac != null && !lblMac.IsDisposed) lblMac.ForeColor = themeSub;
+            if (lblStatus != null && !lblStatus.IsDisposed) lblStatus.ForeColor = themeSub;
+            HighlightAll();   // 样式刷完再重刷一次「已修改未写入」高亮，避免被覆盖
+        }
+
+        // 递归按控件类型刷 MP 原生样式；Tag="keep" 的指示类标签保留动态色
+        void StyleTree(Control root)
+        {
+            foreach (Control c in root.Controls)
+            {
+                if (c.IsDisposed) continue;
+                string tag = c.Tag as string;
+                Button b = c as Button;
+                if (b != null) StyleMpButton(b, themeSub);
+                else if (c is ComboBox)
+                {
+                    ((ComboBox)c).FlatStyle = FlatStyle.Flat;
+                    c.BackColor = MP_FIELD;
+                    if (tag != "keep") c.ForeColor = themeFore;
+                }
+                else if (c is TextBox || c is RichTextBox)
+                {
+                    c.BackColor = MP_FIELD;
+                    if (tag != "keep") c.ForeColor = themeFore;
+                }
+                else if (c is NumericUpDown)
+                {
+                    c.BackColor = MP_FIELD;
+                    if (tag != "keep") c.ForeColor = themeFore;
+                }
+                else if (c is Panel)
+                {
+                    c.BackColor = (tag == "border") ? ControlPaint.Light(MP_FIELD) : themeBg;
+                    if (tag != "keep") c.ForeColor = themeFore;
+                }
+                else
+                {
+                    c.BackColor = themeBg;
+                    if (tag != "keep") c.ForeColor = themeFore;
+                }
+                if (c.HasChildren) StyleTree(c);   // NumericUpDown 内部 TextBox 也一并校正
+            }
+        }
+
+        // 把下拉框放进 1px 边框容器，实现常显边框（边框色由 ApplyTheme 校正）
         static void AddBordered(ComboBox cmb, int x, int yy, Panel parent)
         {
             Panel bp = new Panel();
+            bp.Tag = "border";
             bp.Location = new Point(x, yy);
             bp.Size = new Size(cmb.Width + 2, cmb.Height + 2);
             bp.Padding = new Padding(1);
-            bp.BackColor = Color.FromArgb(150, 150, 150);
+            bp.BackColor = ControlPaint.Light(MP_FIELD);
             cmb.Location = new Point(0, 0);
             cmb.Dock = DockStyle.Fill;
             bp.Controls.Add(cmb);
@@ -399,8 +515,7 @@ namespace ZhNet
             Label l = new Label();
             l.Text = text;
             l.Font = new Font("微软雅黑", 9f, FontStyle.Bold);
-            l.ForeColor = Color.FromArgb(0, 90, 160);
-            l.Tag = "keep";
+            l.ForeColor = themeFore;
             l.AutoSize = true;
             l.Location = new Point(10, y);
             p.Controls.Add(l);
@@ -416,7 +531,7 @@ namespace ZhNet
             c.Dot = new Label();
             c.Dot.Text = "○ 无流量";
             c.Dot.AutoSize = true;
-            c.Dot.ForeColor = Color.Gray;
+            c.Dot.ForeColor = themeSub;
             c.Dot.Tag = "keep";
             c.Dot.Location = new Point(10, y + 2);
             p.Controls.Add(c.Dot);
@@ -497,13 +612,9 @@ namespace ZhNet
             b.Text = text;
             b.Location = new Point(x, y);
             b.Size = new Size(w, h);
-            b.Font = new Font("微软雅黑", 9f);
-            b.FlatStyle = FlatStyle.Flat;
-            b.FlatAppearance.BorderColor = Color.FromArgb(0, 90, 160);
-            b.BackColor = Color.White;
-            b.ForeColor = Color.Black;
             b.Click += onClick;
             p.Controls.Add(b);
+            StyleMpButton(b, themeSub);
             return b;
         }
 
@@ -611,7 +722,7 @@ namespace ZhNet
                 ParseCombo(c.CmbProto) != SnapD(c.Pfx + "_PROTOCOL") ||
                 (double)c.NumPort.Value != SnapD(c.Pfx + "_PORT") ||
                 c.TxtIp.Text != SnapIp(IpParts(c.Pfx + "_IP"));
-            Color bg = dirty ? Color.FromArgb(255, 255, 200) : Color.White;
+            Color bg = dirty ? MP_DIRTY : MP_FIELD;
             c.CmbType.BackColor = bg; c.CmbProto.BackColor = bg;
             c.NumPort.BackColor = bg; c.TxtIp.BackColor = bg;
         }
@@ -620,15 +731,21 @@ namespace ZhNet
         {
             if (loading) return;
             numNetmask.BackColor = (double)numNetmask.Value != SnapD("NET_NETMASK") ?
-                Color.FromArgb(255, 255, 200) : Color.White;
+                MP_DIRTY : MP_FIELD;
             txtLocalIp.BackColor = txtLocalIp.Text != SnapIp(new string[4] { "NET_IPADDR0", "NET_IPADDR1", "NET_IPADDR2", "NET_IPADDR3" }) ?
-                Color.FromArgb(255, 255, 200) : Color.White;
+                MP_DIRTY : MP_FIELD;
             txtGw.BackColor = txtGw.Text != SnapIp(new string[4] { "NET_GWADDR0", "NET_GWADDR1", "NET_GWADDR2", "NET_GWADDR3" }) ?
-                Color.FromArgb(255, 255, 200) : Color.White;
+                MP_DIRTY : MP_FIELD;
             chkEnable.BackColor = (chkEnable.Checked ? 1.0 : 0.0) != SnapD("NET_ENABLE") ?
-                Color.FromArgb(255, 255, 200) : Color.Transparent;
+                MP_DIRTY : themeBg;
             chkDhcp.BackColor = (chkDhcp.Checked ? 1.0 : 0.0) != SnapD("NET_DHCP") ?
-                Color.FromArgb(255, 255, 200) : Color.Transparent;
+                MP_DIRTY : themeBg;
+        }
+
+        void HighlightAll()
+        {
+            foreach (PortCard c in cards) HighlightCard(c);
+            HighlightGlobal();
         }
 
         double SnapD(string name) { double v; return snap.TryGetValue(name, out v) ? v : 0; }
@@ -749,7 +866,7 @@ namespace ZhNet
             if (lblConn != null)
             {
                 lblConn.Text = conn ? "● 已连接" : "● 未连接";
-                lblConn.ForeColor = conn ? Color.Green : Color.Gray;
+                lblConn.ForeColor = conn ? MP_OK : themeSub;
             }
             TcpConnectionInformation[] tcps = null;
             try
@@ -764,7 +881,7 @@ namespace ZhNet
                 if (c.Dot == null) continue;
                 int type = (int)SnapD(c.Pfx + "_TYPE");
                 if (type == 0 && snap.ContainsKey(c.Pfx + "_TYPE"))
-                { c.Dot.Text = "× 禁用"; c.Dot.ForeColor = Color.Gray; continue; }
+                { c.Dot.Text = "× 禁用"; c.Dot.ForeColor = themeSub; continue; }
                 string ip = c.TxtIp != null ? c.TxtIp.Text.Trim() : "";
                 bool active = false;
                 if (tcps != null && (type == 3 || type == 4))
@@ -783,7 +900,7 @@ namespace ZhNet
                         active = true;
                 }
                 c.Dot.Text = active ? "● 通讯中" : "○ 无流量";
-                c.Dot.ForeColor = active ? Color.Green : Color.Gray;
+                c.Dot.ForeColor = active ? MP_OK : themeSub;
             }
         }
 
@@ -796,7 +913,7 @@ namespace ZhNet
                 MessageBox.Show("对端 IP 无效：" + ip, "飞控网口");
                 return;
             }
-            ListenForm f = new ListenForm(name, ip, c.Pfx, lastTraffic);
+            ListenForm f = new ListenForm(name, ip, c.Pfx, lastTraffic, themeBg, themeFore, themeSub);
             f.Show(Host.MainForm as Form);
         }
 
@@ -812,7 +929,8 @@ namespace ZhNet
             readonly ConcurrentDictionary<string, DateTime> lastTraffic;
             readonly string trafficKey;
 
-            public ListenForm(string name, string targetIp, string pfx, ConcurrentDictionary<string, DateTime> traffic)
+            public ListenForm(string name, string targetIp, string pfx,
+                ConcurrentDictionary<string, DateTime> traffic, Color bg, Color fore, Color sub)
             {
                 lastTraffic = traffic;
                 trafficKey = pfx;
@@ -821,11 +939,14 @@ namespace ZhNet
                 Size = new Size(760, 480);
                 StartPosition = FormStartPosition.CenterParent;
                 Font = new Font("微软雅黑", 9f);
+                BackColor = bg;
+                ForeColor = fore;
 
                 rtb = new RichTextBox();
                 rtb.Dock = DockStyle.Fill;
                 rtb.ReadOnly = true;
-                rtb.BackColor = Color.White;
+                rtb.BackColor = ZhNetPlugin.MP_FIELD;
+                rtb.ForeColor = fore;
                 rtb.Font = new Font("Consolas", 9f);
                 rtb.WordWrap = false;
                 Controls.Add(rtb);
@@ -833,29 +954,32 @@ namespace ZhNet
                 Panel bottom = new Panel();
                 bottom.Dock = DockStyle.Bottom;
                 bottom.Height = 34;
+                bottom.BackColor = bg;
                 Controls.Add(bottom);
                 bottom.BringToFront();
 
                 btnPause = new Button();
                 btnPause.Text = "暂停";
-                btnPause.Left = 10; btnPause.Width = 70;
+                btnPause.Left = 10; btnPause.Top = 6; btnPause.Width = 70; btnPause.Height = 22;
                 btnPause.Click += delegate { paused = !paused; btnPause.Text = paused ? "继续" : "暂停"; };
                 bottom.Controls.Add(btnPause);
+                ZhNetPlugin.StyleMpButton(btnPause, sub);
 
                 Button btnClear = new Button();
                 btnClear.Text = "清空";
-                btnClear.Left = 88; btnClear.Width = 70;
+                btnClear.Left = 88; btnClear.Top = 6; btnClear.Width = 70; btnClear.Height = 22;
                 btnClear.Click += delegate { rtb.Clear(); };
                 bottom.Controls.Add(btnClear);
+                ZhNetPlugin.StyleMpButton(btnClear, sub);
 
                 Label lblTip = new Label();
                 lblTip.Text = "UDP/TCP 端口与 MAVLink 消息名自动解析；需管理员权限";
                 lblTip.AutoSize = true;
                 lblTip.Left = 180; lblTip.Top = 8;
-                lblTip.ForeColor = Color.Gray;
+                lblTip.ForeColor = sub;
+                lblTip.BackColor = bg;
                 lblTip.Tag = "keep";
                 bottom.Controls.Add(lblTip);
-                SetDarkText(this);   // 监听窗口同样统一黑字（白底）
 
                 flushTimer = new System.Windows.Forms.Timer();
                 flushTimer.Interval = 200;
