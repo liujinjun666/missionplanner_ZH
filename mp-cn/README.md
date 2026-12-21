@@ -11,6 +11,7 @@
 | `zh-menu-cn.cs` | 飞行数据/飞行计划页地图右键菜单汉化（英文原文精确替换） |
 | `zh-quickview-rf.cs` | 快速栏测距仪 `RangeFinderN (cm)` → 「测距仪N (m)」，显示层厘米÷米换算 |
 | **`zh-display-cn.cs`（v1.0）** | **快速栏英文项全汉化 + Display This 选择窗「原名（中文名）」+ 航点命令下拉括号中文** |
+| `zh-mode-cn.cs`（v1.0） | 「设置模式」下拉飞行模式名中文化（只改 OwnerDraw 绘制，不改模式值） |
 
 ## zh-display-cn.cs v1.0
 
@@ -203,3 +204,31 @@ MP 深色主题周期回刷子控件，用 200ms Timer **仅面板可见时**常
 
 **部署**：`一键修复仿真与经纬度框.bat`（自提权 → 拷两个插件 → 显示字节数 →
 结束 MissionPlanner.exe 与残留 ArduCopter/ArduPlane/ArduRover/ArduHeli 进程 → 重启 MP）。
+
+
+## 飞行模式下拉中文化（zh-mode-cn.cs v1.0，2026-12-21）
+
+**为什么以前没翻**：`CMB_modes` 的 `DataSource = ArduPilot.Common.getModesList(firmware)`，
+`DisplayMember = "Value"`；点「设置模式」走 `MainV2.comPort.setMode(CMB_modes.Text)`，
+**下拉文本就是发给飞控的模式标识**，`CMB_modes_Click` 也会重绑 DataSource 后还原 `Text`。
+直接把项文本换成中文会让模式切换失效，所以中文 pdef 一直用 `ENUM_KEEP_EN` 把
+`MODE1-12` / `FLTMODE1-6` 的枚举值保留英文（见 2026-11-02 日志），模式名从未汉化过。
+
+**做法（与航点命令下拉同一套「只改绘制不改值」铁律）**：
+找到 `Name="CMB_modes"` 的 ComboBox，设 `DrawMode = OwnerDrawFixed`，
+`DrawItem` 里用 `GetItemText` 取原模式名（Items 是键值对，直接 `ToString()` 会得到 `[0, Manual]`），
+查全大写键的 `ModeZh` 字典画中文；`e.DrawBackground()` 保持主题配色。
+`Text` / `DataSource` / `ValueMember` / `DropDownStyle` 一个字节不动，未收录的模式保持英文原文。
+
+- 译名表覆盖本机 Plane/QuadPlane 全部 27 项（Manual/CIRCLE/STABILIZE/…/QSTABILIZE/…/
+  Loiter to Qland/AUTOLAND/INITIALISING）+ Copter/Rover/Sub 常见模式兜底；
+  按既有约定 `LOITER`→盘旋、`VTOL` 语境用多旋翼，缩写如 `ADSB` 保留。
+- **不加运行时负担**：无 Timer、无轮询，`Loaded()` 里 `BeginInvoke` 挂一次（遵守线程铁律），
+  `loopratehz = 1` 且挂上后 `Loop()` 完全空转，页面晚加载才每 1Hz 轻试一次。
+- 官方 exe 逐字节不动，不写任何飞控参数。
+
+**部署**：点 `一键部署zh-mode插件.bat` → UAC 点「是」，自提权只拷 `zh-mode-cn.cs` 一个文件、
+打印源/目标字节数、10 秒倒计时自动重启 MP。核对打印的 **6,528 字节** 与源码一致。
+
+**验证**：飞行数据页展开「设置模式」下拉应全中文；点「设置模式」按钮仍能正常切换模式；
+若下拉不出现中文，先看 `C:\ProgramData\Mission Planner\zh_plugin_errors.txt` 的 Roslyn 报错原文。
