@@ -5,18 +5,19 @@ using System.Windows.Forms;
 
 namespace ZhModeCn
 {
-    // 飞行数据页「设置模式」下拉（CMB_modes）飞行模式名中文化。
-    // 只改 OwnerDraw 绘制，不改 Text / DataSource / SelectedValue：
+    // 飞行数据页「设置模式」下拉（CMB_modes）飞行模式名中文化，显示「原名（中文）」。
+    // 只改 OwnerDraw 绘制与下拉宽度，不改 Text / DataSource / SelectedValue：
     // MP 的 BUT_setmode_Click 用 MainV2.comPort.setMode(CMB_modes.Text) 反查模式，
-    // CMB_modes_Click 也会重绑 DataSource 后还原 CMB_modes.Text，故显示文本必须保持英文原名。
+    // CMB_modes_Click 也会重绑 DataSource 后还原 CMB_modes.Text，故控件值必须保持英文原名。
     // 事件驱动、无 Timer、无轮询，Loop 挂上后完全空转。
     public class ZhModePlugin : MissionPlanner.Plugin.Plugin
     {
         public override string Name { get { return "ZhModeCn"; } }
-        public override string Version { get { return "1.0"; } }
+        public override string Version { get { return "1.1"; } }
         public override string Author { get { return "local"; } }
 
-        // 键统一大写，查表时对原名做 ToUpperInvariant 容错（Plane 用全大写、Copter 用 PascalCase）
+        // 键统一大写，查表时对原名做 Trim + ToUpperInvariant 容错
+        //（Plane 用全大写、Copter 用 PascalCase，个别模式名带尾部空格）
         static readonly Dictionary<string, string> ModeZh = new Dictionary<string, string>
         {
             // ===== Plane / QuadPlane（本机 getModesList 实际项，2026-12-21 截图核对）=====
@@ -75,6 +76,59 @@ namespace ZhModeCn
             {"MOTORDETECT", "电机检测"}
         };
 
+        // 下拉列表悬停全文：GetComboBoxInfo 取原生 ListBox 句柄，NativeWindow 只挂 WM_MOUSEMOVE，零轮询
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool GetComboBoxInfo(IntPtr hwnd, ref COMBOBOXINFO pcbi);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+        const int LB_ITEMFROMPOINT = 0x01A9;
+        const int WM_MOUSEMOVE = 0x0200;
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        struct COMBOBOXINFO
+        {
+            public int cbSize;
+            public RECT rcItem;
+            public RECT rcButton;
+            public int stateButton;
+            public IntPtr hwndCombo;
+            public IntPtr hwndItem;
+            public IntPtr hwndList;
+        }
+
+        ToolTip modeTip;
+        DropListHook listHook;
+
+        class DropListHook : NativeWindow
+        {
+            public ComboBox Cb;
+            public ToolTip Tip;
+            public int LastIdx = -1;
+
+            protected override void WndProc(ref Message m)
+            {
+                base.WndProc(ref m);
+                if (m.Msg != WM_MOUSEMOVE || Cb == null || Tip == null) return;
+                try
+                {
+                    int r = SendMessage(Handle, LB_ITEMFROMPOINT, IntPtr.Zero, m.LParam).ToInt32();
+                    if ((r >> 16) != 0) return;
+                    int idx = r & 0xFFFF;
+                    if (idx == LastIdx) return;
+                    LastIdx = idx;
+                    if (idx < 0 || idx >= Cb.Items.Count) return;
+                    string t = DisplayText(Cb.GetItemText(Cb.Items[idx]));
+                    Point pt = Cb.PointToClient(Control.MousePosition);
+                    Tip.Hide(Cb);
+                    Tip.Show(t, Cb, pt.X + 12, pt.Y + 18, 4000);
+                }
+                catch { }
+            }
+        }
+
         volatile bool pending;
         bool hooked;
         ComboBox modeCb;
@@ -116,6 +170,44 @@ namespace ZhModeCn
             return null;
         }
 
+        // CMB_modes 的 Items 是 getModesList 返回的键值对（DisplayMember = "Value"），
+        // 必须用 GetItemText 取显示文本；直接 ToString() 会得到 "[0, Manual]"。
+        static string ZhOf(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return "";
+            string zh;
+            return ModeZh.TryGetValue(name.Trim().ToUpperInvariant(), out zh) ? zh : "";
+        }
+
+        // 与 Display This / 航点命令下拉一致：原名（中文）；未收录的模式只显示英文原文
+        static string DisplayText(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return "";
+            string zh = ZhOf(name);
+            return zh.Length > 0 ? name + "（" + zh + "）" : name;
+        }
+
+        // 字符估宽自适应下拉宽度（中文 1×字高、英数 0.55×，+26 边距），夹 260~620。
+        // 不用 TextRenderer.MeasureText 逐项量，纯算术循环，不拖慢下拉打开。
+        static void RecalcWidth(ComboBox cb)
+        {
+            if (cb == null || cb.IsDisposed) return;
+            int ch = (int)(cb.Font.Size * 1.5f + 0.5f);
+            if (ch < 12) ch = 12;
+            int ca = (int)(ch * 0.55f);
+            int mw = 0;
+            foreach (object it in cb.Items)
+            {
+                string t = DisplayText(cb.GetItemText(it));
+                int w = 26;
+                for (int i = 0; i < t.Length; i++) w += (t[i] > 0x2E80) ? ch : ca;
+                if (w > mw) mw = w;
+            }
+            if (mw < 260) mw = 260;
+            if (mw > 620) mw = 620;
+            if (cb.DropDownWidth != mw) cb.DropDownWidth = mw;
+        }
+
         void HookOnce()
         {
             pending = false;
@@ -130,16 +222,19 @@ namespace ZhModeCn
                 cb.DrawMode = DrawMode.OwnerDrawFixed;
                 cb.DrawItem -= OnDrawMode;
                 cb.DrawItem += OnDrawMode;
+                cb.DropDown -= OnModeDropDown;
+                cb.DropDown += OnModeDropDown;
+                cb.DropDownClosed -= OnModeDropDownClosed;
+                cb.DropDownClosed += OnModeDropDownClosed;
+                if (modeTip == null) { modeTip = new ToolTip(); modeTip.ShowAlways = true; }
                 modeCb = cb;
                 hooked = true;
+                RecalcWidth(cb);
                 cb.Invalidate();
             }
             catch { }
         }
 
-        // CMB_modes 的 Items 是 getModesList 返回的键值对（DisplayMember = "Value"），
-        // 必须用 GetItemText 取显示文本；直接 ToString() 会得到 "[0, Manual]"。
-        // 未收录的模式保持英文原文，绝不显示空白或改变控件值。
         void OnDrawMode(object sender, DrawItemEventArgs e)
         {
             try
@@ -147,14 +242,46 @@ namespace ZhModeCn
                 if (e.Index < 0) return;
                 ComboBox cb = sender as ComboBox;
                 if (cb == null || e.Index >= cb.Items.Count) return;
-                string name = cb.GetItemText(cb.Items[e.Index]);
-                if (string.IsNullOrEmpty(name)) return;
-                string zh;
-                if (!ModeZh.TryGetValue(name.ToUpperInvariant(), out zh)) zh = name;
+                string text = DisplayText(cb.GetItemText(cb.Items[e.Index]));
+                if (text.Length == 0) return;
                 e.DrawBackground();
                 using (SolidBrush br = new SolidBrush(e.ForeColor))
-                    e.Graphics.DrawString(zh, e.Font, br, e.Bounds.X + 2, e.Bounds.Y + 1);
+                    e.Graphics.DrawString(text, e.Font, br, e.Bounds.X + 2, e.Bounds.Y + 1);
                 e.DrawFocusRectangle();
+            }
+            catch { }
+        }
+
+        void OnModeDropDown(object sender, EventArgs e)
+        {
+            try
+            {
+                ComboBox cb = sender as ComboBox;
+                if (cb == null) return;
+                // CMB_modes_Click 会重绑 DataSource，Items 可能随固件/机型变化，展开时重算宽度
+                RecalcWidth(cb);
+                COMBOBOXINFO ci = new COMBOBOXINFO();
+                ci.cbSize = System.Runtime.InteropServices.Marshal.SizeOf(typeof(COMBOBOXINFO));
+                if (!GetComboBoxInfo(cb.Handle, ref ci) || ci.hwndList == IntPtr.Zero) return;
+                if (listHook == null) listHook = new DropListHook();
+                listHook.Cb = cb;
+                listHook.Tip = modeTip;
+                listHook.LastIdx = -1;
+                if (listHook.Handle != ci.hwndList)
+                {
+                    if (listHook.Handle != IntPtr.Zero) listHook.ReleaseHandle();
+                    listHook.AssignHandle(ci.hwndList);
+                }
+            }
+            catch { }
+        }
+
+        void OnModeDropDownClosed(object sender, EventArgs e)
+        {
+            try
+            {
+                if (modeTip != null && modeCb != null) modeTip.Hide(modeCb);
+                if (listHook != null && listHook.Handle != IntPtr.Zero) listHook.ReleaseHandle();
             }
             catch { }
         }
@@ -169,7 +296,14 @@ namespace ZhModeCn
         {
             try
             {
-                if (modeCb != null && !modeCb.IsDisposed) modeCb.DrawItem -= OnDrawMode;
+                if (listHook != null && listHook.Handle != IntPtr.Zero) listHook.ReleaseHandle();
+                if (modeTip != null) modeTip.Dispose();
+                if (modeCb != null && !modeCb.IsDisposed)
+                {
+                    modeCb.DrawItem -= OnDrawMode;
+                    modeCb.DropDown -= OnModeDropDown;
+                    modeCb.DropDownClosed -= OnModeDropDownClosed;
+                }
             }
             catch { }
             return true;

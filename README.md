@@ -69,7 +69,7 @@ mp-cn/                        【feature/mp-cn】MP 中文化
   zh-brand.cs                 品牌/关于页替换
   zh-menu-cn.cs               主菜单汉化
   zh-quickview-rf.cs          快捷视图汉化
-  zh-mode-cn.cs                「设置模式」下拉飞行模式名中文化（v1.0，只改自绘不改模式值）
+  zh-mode-cn.cs                「设置模式」下拉飞行模式名中文化（v1.1，「原名（中文）」+ 悬停全文，只改自绘不改模式值）
   一键部署zh-mode插件.bat    本机部署（自提权 + 拷贝 + 校验 + 自动重启 MP）
 
 ecu-panel/                    【feature/ecu-panel】玄云 ECU 控件
@@ -152,7 +152,7 @@ C:\Program Files (x86)\Mission Planner\plugins\
 
 | 日期 | 项目 | 版本 | 说明 |
 |---|---|---|---|
-| 2026-12-21 | MP 中文化 | v1.0 | 新增 `zh-mode-cn.cs`：飞行模式下拉名中文化，只改 OwnerDraw 绘制不改 `CMB_modes.Text`（setMode 反查依赖），无 Timer/轮询；6,528 字节 |
+| 2026-12-21 | MP 中文化 | v1.1 | `zh-mode-cn.cs` 飞行模式下拉改「原名（中文）」+ 下拉项悬停全文 + 估宽自适应；只改 OwnerDraw 绘制不改 `CMB_modes.Text`（setMode 反查依赖），无 Timer/轮询；12,142 字节 |
 | 2026-12-17 | 发布 | 加固版8 | **当前唯一可分发版**。安装包 `MissionPlanner_中文版_1.3.9679.3015_加固版8.msi`（227,496,781 字节，SHA256 `bb492589…`）；包内 zh-sitl-cn **v1.5** / local v1.1 + 44 个 SITL 离线文件（无日志 55MB）；修掉加固版7 的"连不上"（进度窗探测 5760 抢连接）+ 经纬度重启丢失（v1.5 持久化）；详情见 `发布/发布说明_加固版8.md` |
 | 2026-12-17 | 发布 | 加固版7 | `加固版7.msi`（227,496,522 字节，SHA256 `200b3ce4…`）：包内 zh-sitl-cn v1.3，进度窗探测 5760 抢占 MP 连接导致"无法连接SITL实例"，**勿分发** |
 | 2026-12-17 | MP 中文化 | v1.5 | zh-sitl-cn 起始经纬度持久化：应用时存 `文档\Mission Planner\zh_sitl_home.txt`，重启 MP 自动读回并应用；31,869 字节 |
