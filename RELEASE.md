@@ -8,7 +8,7 @@
 | 安装包内文件 | 仓库源码 |
 |---|---|
 | `plugins/zh-brand.cs`、`zh-menu-cn.cs`、`zh-quickview-rf.cs` | `mp-cn/` |
-| `plugins/zh-display-cn.cs`、`zh-sitl-local.cs`、`zh-sitl-cn.cs` | `mp-cn/` |
+| `plugins/zh-display-cn.cs`、`zh-mode-cn.cs`、`zh-sitl-local.cs`、`zh-sitl-cn.cs` | `mp-cn/` |
 | `plugins/zh-ecu.cs` | `ecu-panel/zh-ecu.cs` |
 | 飞控 SD `scripts/swiwin_ecu_bridge.lua` | `ecu-panel/swiwin_ecu_bridge.lua` |
 | `plugins/zh-net.cs` | `net-panel/zh-net.cs` |
@@ -41,11 +41,11 @@ git tag -a rel-2026.11.08 -m "发布：中文化 v1.1 + ECU v1.2 + 网口 v1.1"
 - [ ] `zh-diag.cs` **不得进入安装包**（仓库里已被 `.gitignore` 排除；仍要确认 `plugins\` 目录和打包工程里没有它）
 - [ ] `test_script.lua`、`verify_lua_v12.py` 等调试脚本不得进包
 - [ ] 各插件的 `Version` 属性与面板标题版本号一致
-  - `net-panel/zh-net.cs`：`Version` 返回 `1.2`，标题 `飞控网口设置 v1.2`
+  - `net-panel/zh-net.cs`：`Version` 返回 `1.3`，标题 `飞控网口设置 v1.3`
   - `ecu-panel/zh-ecu.cs`：`Version` / 面板标题 `v1.3`
   - `serial-monitor/zh-serial.cs`：`Version` 返回 `1.4`，窗口标题 `遥测通信监听 v1.4`
   - `can-esc/zh-esc.cs`：`v1.1`；`notch-panel/zh-notch.cs`：`v1.8`；`output-panel/zh-output.cs`：`v1.1`
-  - `mp-cn/`：`zh-brand` v1.1、`zh-menu-cn` v1.1、`zh-quickview-rf` v1.0、`zh-display-cn` v1.0、`zh-sitl-local` v1.0、`zh-sitl-cn` v1.0
+  - `mp-cn/`：`zh-brand` v1.1、`zh-menu-cn` v1.1、`zh-quickview-rf` v1.0、`zh-display-cn` v1.0、`zh-mode-cn` v1.1、`zh-sitl-local` v1.1、`zh-sitl-cn` v1.5
 - [ ] 源码改动已从 `feature/*` 同步到 `main`（用 `git checkout feature/xxx -- 子目录/` 核对无差异）
 - [ ] 中文化语言包 / 中文参数表从交接包 `02_中文参数表_pdef`、`03_插件源码` 取最新
 - [ ] 打包工程用 `.workbuddy/msi_build/build_msi.py`（stage → genwxs → build → verify 一次跑完），不手工拼装
@@ -71,6 +71,7 @@ MissionPlanner（安装目录）
     ├── zh-menu-cn.cs          中文化·菜单           ← mp-cn/zh-menu-cn.cs
     ├── zh-quickview-rf.cs     中文化·快捷视图       ← mp-cn/zh-quickview-rf.cs
     ├── zh-display-cn.cs       中文化·快速栏/航点命令 ← mp-cn/zh-display-cn.cs
+    ├── zh-mode-cn.cs          飞行模式下拉中文化     ← mp-cn/zh-mode-cn.cs
     ├── zh-sitl-local.cs       SITL 离线本地化       ← mp-cn/zh-sitl-local.cs
     ├── zh-sitl-cn.cs          仿真页汉化 + 起点经纬度 ← mp-cn/zh-sitl-cn.cs
     ├── zh-ecu.cs              玄云 ECU 控件        ← ecu-panel/zh-ecu.cs
@@ -84,7 +85,7 @@ MissionPlanner（安装目录）
 ```
 
 外加：ECU 方案用到的 `swiwin_ecu_bridge.lua`（刷进飞控）、部署与使用说明文档；
-SITL 离线文件（44 个 / 约 55MB，已剔除 870MB 仿真日志和本机 eeprom 残留）从加固版7 起**随包安装**到 `文档\Mission Planner\sitl\`（WiX `PersonalFolder`），`zh-sitl-local v1.1` 走 Skip Download 同目录离线，别的电脑断网也能仿真。
+SITL 离线文件（45 个 / 约 56MB，已剔除 870MB 仿真日志和本机 eeprom 残留）从加固版7 起**随包安装**到 `文档\Mission Planner\sitl\`（WiX `PersonalFolder`），`zh-sitl-local v1.1` 走 Skip Download 同目录离线，别的电脑断网也能仿真。
 
 ## 发布记录
 
@@ -100,7 +101,7 @@ SITL 离线文件（44 个 / 约 55MB，已剔除 870MB 仿真日志和本机 ee
 出包环境固定参数（加固版5 起）：
 
 - `ProductVersion="1.3.9680"` + `<MajorUpgrade AllowSameVersionUpgrades="yes">` —— 保证能直接覆盖旧版安装，不用先卸载
-- 包内 12 个插件与仓库源码 **MD5 逐字节一致**（用 `dark.exe -x` 反编译核对）
+- 包内 13 个插件与仓库源码 **MD5 逐字节一致**（用 `dark.exe -x` 反编译核对）
 - `MissionPlanner.exe.config` 里 9 个自动更新键全部清空（防止装完被拉回英文原版）
 - 包内剔除 `zh-diag.cs`；10 个中文 pdef 装到 `C:\ProgramData\Mission Planner`（只读 + 时间戳锁 2099）
 
